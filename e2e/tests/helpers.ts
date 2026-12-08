@@ -7,7 +7,7 @@ export function authFile(role: Role): string {
   return path.join(__dirname, "..", ".auth", `${role}.json`);
 }
 
-/** Headers needed to reach a Vercel-Authentication-protected deployment (staging). */
+/** Headers needed to reach a Vercel-Authentication-protected deployment. */
 export function bypassHeaders(): Record<string, string> {
   const secret = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
   return secret ? { "x-vercel-protection-bypass": secret } : {};
