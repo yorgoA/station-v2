@@ -30,11 +30,8 @@ export async function GET() {
 
     const accounts = (authUsers?.users ?? []).map((user) => {
       const appUser = appUserByEmail.get(String(user.email ?? "").toLowerCase());
-      const role =
-        (user.user_metadata?.role as string | undefined) ??
-        (user.app_metadata?.role as string | undefined) ??
-        appUser?.role ??
-        "employee";
+      // Same source as requireRole(), so this list shows the role that is enforced.
+      const role = appUser?.role ?? "employee";
       return {
         id: user.id,
         email: user.email ?? "",
