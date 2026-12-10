@@ -109,9 +109,15 @@ npm run dev
 
 Open http://localhost:3010
 
+There is no staging database. If `.env.local` points at the production Supabase project, everything you do locally reads and writes real data.
+
 ## Deploy
 
 Deploy `apps/web` as the Vercel project root, or set Root Directory to `apps/web` in Vercel.
+
+Work on a branch and open a pull request into `main`. The [checks](TESTING.md) must pass before merging, and merging deploys production (https://station-v2.vercel.app). No other branch is deployed. The page footer shows which version, commit and environment a tab is running.
+
+Database migrations are applied by hand (`psql` or the Supabase SQL editor), in numeric order. With no staging copy, take a backup first.
 
 ## Project status / milestones
 

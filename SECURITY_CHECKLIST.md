@@ -11,7 +11,7 @@ Use this checklist before production cutover.
 ## Secrets management
 - [ ] Confirm `SUPABASE_SERVICE_ROLE_KEY` is used only in server-side code.
 - [ ] Ensure `.env.local` is never committed or exposed.
-- [ ] Add separate env vars for local/dev/staging/production.
+- [ ] Add separate env vars for local and production.
 - [ ] Rotate keys once setup stabilizes (recommended).
 
 ## Database access control

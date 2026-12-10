@@ -1,9 +1,8 @@
 import { defineConfig, devices } from "@playwright/test";
 
 /**
- * Runs against an already-deployed environment (staging by default) -- there's
- * no local dev server here on purpose, so these tests exercise the real
- * Vercel + Supabase staging stack, not a mocked one.
+ * Runs against an already-running app (E2E_BASE_URL) -- this config starts no
+ * dev server of its own. Run by hand; CI does not run these.
  *
  * Required env vars (see .env.example):
  *   E2E_BASE_URL
@@ -12,7 +11,7 @@ import { defineConfig, devices } from "@playwright/test";
  *   E2E_COLLECTOR_EMAIL / E2E_COLLECTOR_PASSWORD
  * Optional:
  *   VERCEL_AUTOMATION_BYPASS_SECRET -- required when the target deployment has
- *   Vercel Authentication (Deployment Protection) turned on, e.g. staging.
+ *   Vercel Authentication (Deployment Protection) turned on.
  *   Generate it in Vercel -> Project Settings -> Deployment Protection ->
  *   Protection Bypass for Automation.
  */

@@ -10,7 +10,6 @@ export type SessionRole = "manager" | "employee" | "collector";
 export type SessionUser = {
   authUserId: string;
   email: string;
-  role: SessionRole;
 };
 
 /** Route-handler-scoped Supabase client that reads the caller's auth cookies. */
@@ -35,18 +34,16 @@ function createSupabaseRouteClient() {
 
 /**
  * Validates the caller's session against Supabase auth (not just trusting the
- * cookie) and resolves their role the same way the client-side AppShell does.
- * Returns null if there's no valid session.
+ * cookie). Returns null if there's no valid session.
+ *
+ * Deliberately returns identity only, no role: user_metadata is editable by the
+ * signed-in user (supabase.auth.updateUser), so it must never drive
+ * authorization. requireRole() reads the role from app_users instead.
  */
 export async function getSessionUser(): Promise<SessionUser | null> {
   const supabase = createSupabaseRouteClient();
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) return null;
 
-  const role =
-    (data.user.user_metadata?.role as SessionRole | undefined) ??
-    (data.user.app_metadata?.role as SessionRole | undefined) ??
-    "employee";
-
-  return { authUserId: data.user.id, email: data.user.email ?? "", role };
+  return { authUserId: data.user.id, email: data.user.email ?? "" };
 }

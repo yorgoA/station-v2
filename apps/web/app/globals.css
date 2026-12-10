@@ -1255,7 +1255,7 @@ input::placeholder {
   user-select: all;
 }
 
-.build-badge-staging {
+.build-badge-preview {
   color: var(--warning);
   background: var(--warning-muted);
   border-top-color: var(--warning-border);

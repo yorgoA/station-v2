@@ -6,7 +6,7 @@ const BUILT_AT = process.env.NEXT_PUBLIC_APP_BUILT_AT ?? "";
 
 const ENV_LABEL: Record<string, string> = {
   production: "prod",
-  preview: "staging",
+  preview: "preview",
   local: "local"
 };
 
@@ -22,7 +22,7 @@ export function BuildBadge() {
   const parts = [
     `v${VERSION}`,
     COMMIT,
-    envLabel + (BRANCH && envLabel === "staging" ? `:${BRANCH}` : ""),
+    envLabel + (BRANCH && envLabel === "preview" ? `:${BRANCH}` : ""),
     builtAtLabel()
   ].filter(Boolean);
 
