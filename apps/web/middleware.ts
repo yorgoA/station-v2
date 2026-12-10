@@ -25,15 +25,21 @@ export async function middleware(request: NextRequest) {
   if (pathname.startsWith("/api/")) {
     if (apiRateLimiter) {
       const ip = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? request.ip ?? "unknown";
-      const { success, reset } = await apiRateLimiter.limit(ip);
-      if (!success) {
-        return NextResponse.json(
-          { error: "Too many requests. Please slow down and try again shortly." },
-          {
-            status: 429,
-            headers: { "Retry-After": Math.max(1, Math.ceil((reset - Date.now()) / 1000)).toString() }
-          }
-        );
+      // Fail open: an unreachable limiter must not take the whole API down with it.
+      // Authentication and role checks still run in each route.
+      try {
+        const { success, reset } = await apiRateLimiter.limit(ip);
+        if (!success) {
+          return NextResponse.json(
+            { error: "Too many requests. Please slow down and try again shortly." },
+            {
+              status: 429,
+              headers: { "Retry-After": Math.max(1, Math.ceil((reset - Date.now()) / 1000)).toString() }
+            }
+          );
+        }
+      } catch (error) {
+        console.error("Rate limiter unavailable; request allowed without a limit.", error);
       }
     }
     return NextResponse.next();
