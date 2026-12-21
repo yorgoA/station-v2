@@ -70,13 +70,83 @@ export type BillAmountInput = {
   fixedMonthlyAmount: number | null;
   ampereTierPrice: number | null;
   kwhPrice: number | null;
+  /** Customer discount: fixed amount (LBP). */
+  discountValue?: number;
+  /** Customer discount: percentage of the subtotal, 0-100. */
+  discountPercent?: number;
+  /** Round totals up to this step (e.g. 1000), or null/undefined for no rounding. */
+  roundingStep?: number | null;
 };
 
 export type BillAmountResult = {
+  /** What the customer owes. */
   amount: number;
+  /** Before rounding and discount. */
+  subtotal: number;
+  discount: number;
   ampereSnapshot: number | null;
   kwhSnapshot: number | null;
 };
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Subtotal -> discount and total, the way Hewis computes it (checked on 13,082
+ * real Hewis invoices, see scripts/hewis-parity.ts):
+ *   discount = value + subtotal x percent / 100  (percent of the unrounded subtotal)
+ *   no rounding: total = max(0, subtotal - discount)
+ *   rounding:    x = max(0, roundUp(subtotal) - discount)
+ *                total = x when x < step (kept as is), else roundUp(x)
+ * Mirrors bill_total_with_discount() in db/schema.sql: keep both in sync.
+ */
+export function applyDiscountAndRounding(input: {
+  subtotal: number;
+  discountValue?: number;
+  discountPercent?: number;
+  roundingStep?: number | null;
+}): { discount: number; total: number } {
+  const discount = round2((input.discountValue ?? 0) + (input.subtotal * (input.discountPercent ?? 0)) / 100);
+  const step = input.roundingStep;
+  if (step == null) {
+    return { discount, total: Math.max(0, round2(input.subtotal - discount)) };
+  }
+  // Integer cents avoid float noise before rounding up (e.g. 23785520.0000001).
+  const roundUp = (n: number) => Math.ceil(Math.round(n * 100) / 100 / step) * step;
+  const left = Math.max(0, round2(roundUp(input.subtotal) - discount));
+  return { discount, total: left < step ? left : roundUp(left) };
+}
+
+function subtotalFor(input: BillAmountInput): Omit<BillAmountResult, "amount" | "discount"> {
+  switch (input.billingTypeKey) {
+    case "metered": {
+      if (input.kwhPrice == null) throw new Error("kWh price is required for metered billing.");
+      return {
+        subtotal: input.consumptionKwh * input.kwhPrice,
+        ampereSnapshot: null,
+        kwhSnapshot: input.kwhPrice
+      };
+    }
+    case "amp-only": {
+      if (input.ampereTierPrice == null) throw new Error("Ampere price is required for amp-only billing.");
+      return { subtotal: input.ampereTierPrice, ampereSnapshot: input.ampereTierPrice, kwhSnapshot: null };
+    }
+    case "both": {
+      if (input.ampereTierPrice == null) throw new Error("Ampere price is required for combined billing.");
+      if (input.kwhPrice == null) throw new Error("kWh price is required for combined billing.");
+      return {
+        subtotal: input.ampereTierPrice + input.consumptionKwh * input.kwhPrice,
+        ampereSnapshot: input.ampereTierPrice,
+        kwhSnapshot: input.kwhPrice
+      };
+    }
+    case "fixed-monthly":
+      return { subtotal: input.fixedMonthlyAmount ?? 0, ampereSnapshot: null, kwhSnapshot: null };
+    case "free":
+      return { subtotal: 0, ampereSnapshot: null, kwhSnapshot: null };
+    default:
+      throw new Error(`Unknown billing type: ${input.billingTypeKey}`);
+  }
+}
 
 /**
  * Pure calculation, single source of truth for both the approve_billing_batch()
@@ -85,36 +155,14 @@ export type BillAmountResult = {
  */
 export function calculateBillAmount(input: BillAmountInput): BillAmountResult {
   if (input.isFreeCustomer) {
-    return { amount: 0, ampereSnapshot: null, kwhSnapshot: null };
+    return { amount: 0, subtotal: 0, discount: 0, ampereSnapshot: null, kwhSnapshot: null };
   }
-
-  switch (input.billingTypeKey) {
-    case "metered": {
-      if (input.kwhPrice == null) throw new Error("kWh price is required for metered billing.");
-      return {
-        amount: input.consumptionKwh * input.kwhPrice,
-        ampereSnapshot: null,
-        kwhSnapshot: input.kwhPrice
-      };
-    }
-    case "amp-only": {
-      if (input.ampereTierPrice == null) throw new Error("Ampere price is required for amp-only billing.");
-      return { amount: input.ampereTierPrice, ampereSnapshot: input.ampereTierPrice, kwhSnapshot: null };
-    }
-    case "both": {
-      if (input.ampereTierPrice == null) throw new Error("Ampere price is required for combined billing.");
-      if (input.kwhPrice == null) throw new Error("kWh price is required for combined billing.");
-      return {
-        amount: input.ampereTierPrice + input.consumptionKwh * input.kwhPrice,
-        ampereSnapshot: input.ampereTierPrice,
-        kwhSnapshot: input.kwhPrice
-      };
-    }
-    case "fixed-monthly":
-      return { amount: input.fixedMonthlyAmount ?? 0, ampereSnapshot: null, kwhSnapshot: null };
-    case "free":
-      return { amount: 0, ampereSnapshot: null, kwhSnapshot: null };
-    default:
-      throw new Error(`Unknown billing type: ${input.billingTypeKey}`);
-  }
+  const base = subtotalFor(input);
+  const { discount, total } = applyDiscountAndRounding({
+    subtotal: base.subtotal,
+    discountValue: input.discountValue,
+    discountPercent: input.discountPercent,
+    roundingStep: input.roundingStep
+  });
+  return { ...base, subtotal: round2(base.subtotal), discount, amount: total };
 }

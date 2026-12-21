@@ -21,6 +21,10 @@ type PatchBody =
       subscribedAmpere?: number;
       fixedMonthlyAmount?: number;
       startingCounter?: number;
+      /** Fixed discount (LBP) taken off every new bill. Manager only. */
+      discountValue?: number;
+      /** Discount as a percentage (0-100) of every new bill's subtotal. Manager only. */
+      discountPercent?: number;
     }
   | {
       section: "bill";
@@ -51,14 +55,14 @@ export async function GET(_request: Request, { params }: { params: { customerId:
       supabase
         .from("customers")
         .select(
-          "id, customer_number, full_name, phone, box_number, building, status, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter, regions!inner(code), billing_types(key)"
+          "id, customer_number, full_name, phone, box_number, building, status, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter, discount_value, discount_percent, regions!inner(code), billing_types(key)"
         )
         .eq("id", customerId)
         .single(),
       supabase
         .from("bills")
         .select(
-          "id, month_key, billing_batch_id, previous_counter, new_counter, consumption_kwh, amount, remaining_amount, status"
+          "id, month_key, billing_batch_id, previous_counter, new_counter, consumption_kwh, subtotal_amount, discount_amount, amount, remaining_amount, status"
         )
         .eq("customer_id", customerId)
         .order("month_key", { ascending: false }),
@@ -136,6 +140,8 @@ export async function GET(_request: Request, { params }: { params: { customerId:
         subscribedAmpere: c.subscribed_ampere != null ? Number(c.subscribed_ampere) : null,
         fixedMonthlyAmount: c.fixed_monthly_amount != null ? Number(c.fixed_monthly_amount) : 0,
         startingCounter: c.starting_counter != null ? Number(c.starting_counter) : 0,
+        discountValue: c.discount_value != null ? Number(c.discount_value) : 0,
+        discountPercent: c.discount_percent != null ? Number(c.discount_percent) : 0,
         isMonitor,
         linkedCustomers
       },
@@ -146,6 +152,8 @@ export async function GET(_request: Request, { params }: { params: { customerId:
           previousCounter: Number(b.previous_counter ?? 0),
           newCounter: Number(b.new_counter ?? 0),
           consumptionKwh: Number(b.consumption_kwh ?? 0),
+          subtotalAmount: b.subtotal_amount != null ? Number(b.subtotal_amount) : null,
+          discountAmount: Number(b.discount_amount ?? 0),
           amount: Number(b.amount ?? 0),
           remainingAmount: Number(b.remaining_amount ?? 0),
           status: String(b.status ?? "unpaid"),
@@ -247,6 +255,22 @@ export async function PATCH(request: Request, { params }: { params: { customerId
           return NextResponse.json({ error: "startingCounter must be a number >= 0." }, { status: 400 });
         }
         payload.starting_counter = body.startingCounter;
+      }
+      if (body.discountValue !== undefined) {
+        if (!Number.isFinite(body.discountValue) || body.discountValue < 0) {
+          return NextResponse.json({ error: "discountValue must be a number >= 0." }, { status: 400 });
+        }
+        payload.discount_value = body.discountValue;
+      }
+      if (body.discountPercent !== undefined) {
+        if (
+          !Number.isFinite(body.discountPercent) ||
+          body.discountPercent < 0 ||
+          body.discountPercent > 100
+        ) {
+          return NextResponse.json({ error: "discountPercent must be between 0 and 100." }, { status: 400 });
+        }
+        payload.discount_percent = body.discountPercent;
       }
       if (body.linkedCustomerIds !== undefined) {
         // Full desired list of linked customers for this monitor -- reconcile against
