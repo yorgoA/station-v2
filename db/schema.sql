@@ -85,6 +85,18 @@ create table if not exists monthly_kwh_tariffs (
   check (month_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$')
 );
 
+-- Billing settings (one row). Rounding of bill totals is off by default; when on,
+-- totals are rounded UP to the next rounding_step LBP (see bill_total_with_discount()).
+create table if not exists billing_settings (
+  id boolean primary key default true check (id),
+  rounding_enabled boolean not null default false,
+  rounding_step integer not null default 1000 check (rounding_step > 0),
+  updated_by_user_id uuid references app_users(id),
+  updated_at timestamptz not null default now()
+);
+
+insert into billing_settings (id) values (true) on conflict (id) do nothing;
+
 -- ==========
 -- Customers
 -- ==========
@@ -108,6 +120,10 @@ create table if not exists customers (
   -- set explicitly when onboarding an existing customer with a real running
   -- meter, so their first bill only charges consumption going forward.
   starting_counter numeric(14,3) not null default 0,
+  -- Discount taken off every new bill: a fixed amount and/or a percentage
+  -- of the subtotal (see bill_total_with_discount()).
+  discount_value numeric(14,2) not null default 0 check (discount_value >= 0),
+  discount_percent numeric(5,2) not null default 0 check (discount_percent >= 0 and discount_percent <= 100),
   notes text,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -224,6 +240,11 @@ create table if not exists bills (
   status text not null default 'unpaid',
   ampere_price_snapshot numeric(14,2),
   kwh_price_snapshot numeric(14,2),
+  -- How the bill was priced: before rounding and discount, the discount, and
+  -- the rounding step used (NULL = not rounded). Frozen like the prices above.
+  subtotal_amount numeric(14,2),
+  discount_amount numeric(14,2) not null default 0,
+  rounding_step_snapshot integer,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   check (month_key ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
@@ -430,6 +451,9 @@ begin
        or old.new_counter is distinct from new.new_counter
        or old.ampere_price_snapshot is distinct from new.ampere_price_snapshot
        or old.kwh_price_snapshot is distinct from new.kwh_price_snapshot
+       or old.subtotal_amount is distinct from new.subtotal_amount
+       or old.discount_amount is distinct from new.discount_amount
+       or old.rounding_step_snapshot is distinct from new.rounding_step_snapshot
     then
       raise exception 'bill pricing fields are immutable once set; only paid_amount/remaining_amount/status may change';
     end if;
@@ -472,6 +496,44 @@ begin
 end;
 $$;
 
+-- Subtotal -> (discount, total), with optional rounding up. Mirrors
+-- applyDiscountAndRounding() in apps/web/lib/reports/pricing.ts.
+create or replace function bill_total_with_discount(
+  p_subtotal numeric,
+  p_discount_value numeric,
+  p_discount_percent numeric,
+  p_rounding_step integer
+)
+returns table (discount numeric, total numeric)
+language plpgsql
+immutable
+as $$
+declare
+  v_discount numeric;
+  v_rounded numeric;
+  v_left numeric;
+begin
+  v_discount := round(coalesce(p_discount_value, 0) + p_subtotal * coalesce(p_discount_percent, 0) / 100, 2);
+
+  if p_rounding_step is null then
+    discount := v_discount;
+    total := greatest(0, round(p_subtotal - v_discount, 2));
+    return next;
+    return;
+  end if;
+
+  v_rounded := ceil(p_subtotal / p_rounding_step) * p_rounding_step;
+  v_left := greatest(0, round(v_rounded - v_discount, 2));
+  discount := v_discount;
+  if v_left < p_rounding_step then
+    total := v_left;
+  else
+    total := ceil(v_left / p_rounding_step) * p_rounding_step;
+  end if;
+  return next;
+end;
+$$;
+
 -- Approve a pending_review batch: compute real priced bills, snapshot the prices used,
 -- and transition the batch, all atomically. Raises (rolling back everything) if the
 -- month's kWh price hasn't been set yet, or if any line item can't be priced.
@@ -482,9 +544,12 @@ as $$
 declare
   v_batch billing_batches%rowtype;
   v_kwh_price numeric;
+  v_rounding_step integer;
   v_item record;
   v_billing_type_key text;
   v_ampere_price numeric;
+  v_subtotal numeric;
+  v_discount numeric;
   v_amount numeric;
   v_ampere_snapshot numeric;
   v_kwh_snapshot numeric;
@@ -504,6 +569,10 @@ begin
     raise exception 'No kWh price set for month %; set it in Settings before approving', v_batch.month_key;
   end if;
 
+  select case when rounding_enabled then rounding_step end into v_rounding_step
+  from billing_settings
+  where id;
+
   for v_item in
     select
       bbi.id,
@@ -514,7 +583,9 @@ begin
       bbi.is_free_customer_snapshot,
       bbi.billing_type_id_snapshot,
       c.subscribed_ampere,
-      c.fixed_monthly_amount
+      c.fixed_monthly_amount,
+      c.discount_value,
+      c.discount_percent
     from billing_batch_items bbi
     join customers c on c.id = bbi.customer_id
     where bbi.batch_id = p_batch_id
@@ -528,10 +599,10 @@ begin
     v_kwh_snapshot := null;
 
     if v_item.is_free_customer_snapshot then
-      v_amount := 0;
+      v_subtotal := 0;
     elsif v_billing_type_key = 'metered' then
       v_kwh_snapshot := v_kwh_price;
-      v_amount := v_item.consumption_kwh * v_kwh_price;
+      v_subtotal := v_item.consumption_kwh * v_kwh_price;
     elsif v_billing_type_key = 'amp-only' then
       if v_item.subscribed_ampere is null then
         raise exception 'Customer % has no subscribed_ampere for amp-only billing (item %)', v_item.customer_id, v_item.id;
@@ -541,7 +612,7 @@ begin
         raise exception 'No ampere price tiers configured; cannot price item %', v_item.id;
       end if;
       v_ampere_snapshot := v_ampere_price;
-      v_amount := v_ampere_price;
+      v_subtotal := v_ampere_price;
     elsif v_billing_type_key = 'both' then
       if v_item.subscribed_ampere is null then
         raise exception 'Customer % has no subscribed_ampere for combined billing (item %)', v_item.customer_id, v_item.id;
@@ -552,15 +623,23 @@ begin
       end if;
       v_ampere_snapshot := v_ampere_price;
       v_kwh_snapshot := v_kwh_price;
-      v_amount := v_ampere_price + v_item.consumption_kwh * v_kwh_price;
+      v_subtotal := v_ampere_price + v_item.consumption_kwh * v_kwh_price;
     elsif v_billing_type_key = 'fixed-monthly' then
-      v_amount := coalesce(v_item.fixed_monthly_amount, 0);
+      v_subtotal := coalesce(v_item.fixed_monthly_amount, 0);
     else
       raise exception 'Unknown billing type % for item %', v_billing_type_key, v_item.id;
     end if;
 
-    if v_amount is null or v_amount < 0 then
+    if v_subtotal is null or v_subtotal < 0 then
       raise exception 'Computed an invalid amount for item %', v_item.id;
+    end if;
+
+    if v_item.is_free_customer_snapshot then
+      v_discount := 0;
+      v_amount := 0;
+    else
+      select t.discount, t.total into v_discount, v_amount
+      from bill_total_with_discount(v_subtotal, v_item.discount_value, v_item.discount_percent, v_rounding_step) t;
     end if;
 
     update billing_batch_items
@@ -572,13 +651,15 @@ begin
       customer_id, month_key, region_id, billing_batch_id,
       previous_counter, new_counter, consumption_kwh,
       amount, paid_amount, remaining_amount, status,
-      ampere_price_snapshot, kwh_price_snapshot
+      ampere_price_snapshot, kwh_price_snapshot,
+      subtotal_amount, discount_amount, rounding_step_snapshot
     )
     values (
       v_item.customer_id, v_batch.month_key, v_batch.region_id, v_batch.id,
       v_item.previous_counter, v_item.new_counter, v_item.consumption_kwh,
       v_amount, 0, v_amount, 'unpaid',
-      v_ampere_snapshot, v_kwh_snapshot
+      v_ampere_snapshot, v_kwh_snapshot,
+      round(v_subtotal, 2), v_discount, case when v_item.is_free_customer_snapshot then null else v_rounding_step end
     );
   end loop;
 
@@ -764,3 +845,4 @@ alter table payments enable row level security;
 alter table qr_collection_logs enable row level security;
 alter table generator_monthly_readings enable row level security;
 alter table billing_month_locks enable row level security;
+alter table billing_settings enable row level security;

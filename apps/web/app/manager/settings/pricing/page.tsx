@@ -33,6 +33,10 @@ export default function ManagerPricingSettingsPage() {
   const [tariffUsdRate, setTariffUsdRate] = useState("");
   const [monthlyTariffs, setMonthlyTariffs] = useState<MonthlyTariff[]>([]);
 
+  const [roundingEnabled, setRoundingEnabled] = useState(false);
+  const [roundingStep, setRoundingStep] = useState(1000);
+  const [roundingSaving, setRoundingSaving] = useState(false);
+
   const [loading, setLoading] = useState(true);
   const [ampereSaving, setAmpereSaving] = useState(false);
   const [tariffSaving, setTariffSaving] = useState(false);
@@ -54,6 +58,8 @@ export default function ManagerPricingSettingsPage() {
       if (!response.ok) throw new Error(data.error ?? "Failed to load pricing.");
       setAmpereTiers(data.ampereTiers ?? []);
       setMonthlyTariffs(data.monthlyTariffs ?? []);
+      setRoundingEnabled(Boolean(data.rounding?.enabled));
+      setRoundingStep(Number(data.rounding?.step ?? 1000));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load pricing.");
     } finally {
@@ -110,6 +116,31 @@ export default function ManagerPricingSettingsPage() {
       setError(err instanceof Error ? err.message : "Failed to save ampere prices.");
     } finally {
       setAmpereSaving(false);
+    }
+  }
+
+  async function handleRoundingSave(enabled: boolean) {
+    setRoundingSaving(true);
+    setError("");
+    setBanner("");
+    try {
+      const response = await fetch("/api/settings/pricing/rounding", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Failed to save rounding.");
+      setBanner(
+        enabled
+          ? `Rounding is on: bill totals are rounded up to the next ${formatNumber(roundingStep)} LBP. This only affects batches approved from now on.`
+          : "Rounding is off: bill totals are exact. This only affects batches approved from now on."
+      );
+      await loadPricing();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to save rounding.");
+    } finally {
+      setRoundingSaving(false);
     }
   }
 
@@ -172,6 +203,29 @@ export default function ManagerPricingSettingsPage() {
         </p>
       ) : null}
       {loading ? <p className="muted">Loading current pricing…</p> : null}
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>Rounding</h3>
+        <p className="muted">
+          When on, every bill total is rounded <strong>up</strong> to the next {formatNumber(roundingStep)}{" "}
+          LBP, the same way Hewis does (e.g. 23,785,520 becomes 23,786,000). A customer discount is taken off
+          after rounding, and the result is rounded up again. Changing this only affects batches approved
+          afterwards; already-approved bills keep their amount.
+        </p>
+        <p>
+          Status: <strong>{roundingEnabled ? "On" : "Off"}</strong>
+        </p>
+        <div className="card-actions-right">
+          <button
+            type="button"
+            className={roundingEnabled ? "danger-btn" : "success-btn"}
+            onClick={() => handleRoundingSave(!roundingEnabled)}
+            disabled={roundingSaving || loading}
+          >
+            {roundingSaving ? "Saving…" : roundingEnabled ? "Turn rounding off" : "Turn rounding on"}
+          </button>
+        </div>
+      </div>
 
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Ampere Prices (LBP)</h3>

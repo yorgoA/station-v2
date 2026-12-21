@@ -50,7 +50,7 @@ export async function GET(_request: Request, context: Context) {
       supabase
         .from("bills")
         .select(
-          "customer_id, previous_counter, new_counter, consumption_kwh, amount, remaining_amount, ampere_price_snapshot, kwh_price_snapshot, customers!inner(customer_number, full_name, building, box_number, phone, subscribed_ampere, billing_types(key))"
+          "customer_id, previous_counter, new_counter, consumption_kwh, subtotal_amount, discount_amount, amount, remaining_amount, ampere_price_snapshot, kwh_price_snapshot, customers!inner(customer_number, full_name, building, box_number, phone, subscribed_ampere, billing_types(key))"
         )
         .eq("billing_batch_id", batch.id),
       (async () => {
@@ -118,6 +118,8 @@ export async function GET(_request: Request, context: Context) {
           newCounter: Number(bill.new_counter),
           consumptionKwh: Number(bill.consumption_kwh),
           amount: Number(bill.amount),
+          subtotalAmount: bill.subtotal_amount != null ? Number(bill.subtotal_amount) : null,
+          discountAmount: Number(bill.discount_amount ?? 0),
           remainingAmount: Number(bill.remaining_amount),
           amperePriceSnapshot: bill.ampere_price_snapshot != null ? Number(bill.ampere_price_snapshot) : null,
           kwhPriceSnapshot: bill.kwh_price_snapshot != null ? Number(bill.kwh_price_snapshot) : null,

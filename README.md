@@ -37,12 +37,16 @@ Billing types determine which components apply to a given customer:
 
 Per meter reading:
 ```
-consumption_kwh   = new_counter - previous_counter          (must be >= 0)
+consumption_kwh    = new_counter - previous_counter          (must be >= 0)
 consumption_charge = consumption_kwh * kwh_price_for_month
-ampere_charge       = fixed price for the customer's subscribed ampere tier
-bill_amount          = ampere_charge + consumption_charge    (per billing type, see above)
-remaining_amount     = amount - paid_amount                  (DB-enforced check constraint)
+ampere_charge      = fixed price for the customer's subscribed ampere tier
+subtotal           = ampere_charge + consumption_charge      (per billing type, see above)
+discount           = discount_value + subtotal * discount_percent / 100   (per customer)
+bill_amount        = subtotal - discount                     (rounding off)
+remaining_amount   = amount - paid_amount                    (DB-enforced check constraint)
 ```
+
+**Rounding** (Manager → Settings → Pricing, off by default) makes totals match Hewis, the system this replaces. When on, the subtotal is rounded **up** to the next 1,000 LBP, the discount is taken off, and the result is rounded up again, except when less than 1,000 is left (a 100% discount), which is kept as is. Turning it on or off only affects batches approved afterwards. Each bill keeps `subtotal_amount`, `discount_amount` and `rounding_step_snapshot` (NULL = not rounded), frozen like its prices. `node --no-warnings scripts/hewis-parity.ts` checks the formula; pass a CSV of real Hewis invoices to compare against them (keep that file in the git-ignored `scripts/hewis-data/`).
 
 **Loss analysis** compares what the generator produced against what was actually billed, to surface technical loss, theft, or free-customer usage:
 ```

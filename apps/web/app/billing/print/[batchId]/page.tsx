@@ -20,6 +20,9 @@ type PrintBill = {
   newCounter: number;
   consumptionKwh: number;
   amount: number;
+  /** Before rounding and discount; null on bills approved before migration 012. */
+  subtotalAmount: number | null;
+  discountAmount: number;
   remainingAmount: number;
   amperePriceSnapshot: number | null;
   kwhPriceSnapshot: number | null;
@@ -327,10 +330,23 @@ export default function BillingPrintBatchPage() {
                                 {usdCell(ampereFee)}
                               </td>
                               <td>
-                                <N>{num(bill.amount)}</N> {LL}
-                                {usdCell(bill.amount)}
+                                <N>{num(bill.subtotalAmount ?? bill.amount)}</N> {LL}
+                                {usdCell(bill.subtotalAmount ?? bill.amount)}
                               </td>
                             </tr>
+                            {bill.discountAmount > 0 ? (
+                              <tr>
+                                <td />
+                                <td />
+                                <td />
+                                <td />
+                                <td>الحسم</td>
+                                <td>
+                                  <N>-{num(bill.discountAmount)}</N> {LL}
+                                  {usdCell(bill.discountAmount)}
+                                </td>
+                              </tr>
+                            ) : null}
                             <tr>
                               <td>
                                 <N>{dateOnly(bill.previousReadingAt)}</N>

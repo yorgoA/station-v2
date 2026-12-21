@@ -22,6 +22,8 @@ type CustomerDetails = {
   subscribedAmpere: number | null;
   fixedMonthlyAmount: number;
   startingCounter: number;
+  discountValue: number;
+  discountPercent: number;
   status: string;
   isMonitor?: boolean;
   linkedCustomers?: Array<{ id: string; fullName: string; customerNumber: string }>;
@@ -84,6 +86,8 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
   const [subscribedAmpere, setSubscribedAmpere] = useState("");
   const [fixedMonthlyAmount, setFixedMonthlyAmount] = useState("");
   const [startingCounter, setStartingCounter] = useState("0");
+  const [discountValue, setDiscountValue] = useState("0");
+  const [discountPercent, setDiscountPercent] = useState("0");
 
   const [editingBillId, setEditingBillId] = useState<string | null>(null);
   const [billDraft, setBillDraft] = useState<BillRow | null>(null);
@@ -143,6 +147,8 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
             payload.customer.fixedMonthlyAmount ? String(payload.customer.fixedMonthlyAmount) : ""
           );
           setStartingCounter(String(payload.customer.startingCounter ?? 0));
+          setDiscountValue(String(payload.customer.discountValue ?? 0));
+          setDiscountPercent(String(payload.customer.discountPercent ?? 0));
           setSelectedLinkedIds((payload.customer.linkedCustomers ?? []).map((c) => c.id));
         }
       })
@@ -222,6 +228,16 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
       setMessage("Fixed monthly amount must be a positive number for fixed-monthly billing.");
       return;
     }
+    const discountValueNum = Number(discountValue || "0");
+    const discountPercentNum = Number(discountPercent || "0");
+    if (!Number.isFinite(discountValueNum) || discountValueNum < 0) {
+      setMessage("Discount amount must be 0 or more.");
+      return;
+    }
+    if (!Number.isFinite(discountPercentNum) || discountPercentNum < 0 || discountPercentNum > 100) {
+      setMessage("Discount percentage must be between 0 and 100.");
+      return;
+    }
     if (boxNameBlocking || buildingNameBlocking) {
       setMessage("Confirm the new box/building name above before saving.");
       return;
@@ -263,6 +279,20 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         after: startingCounter
       });
     }
+    if (discountValueNum !== (before.discountValue ?? 0)) {
+      changes.push({
+        field: "discountValue",
+        before: String(before.discountValue ?? 0),
+        after: String(discountValueNum)
+      });
+    }
+    if (discountPercentNum !== (before.discountPercent ?? 0)) {
+      changes.push({
+        field: "discountPercent",
+        before: String(before.discountPercent ?? 0),
+        after: String(discountPercentNum)
+      });
+    }
 
     const response = await fetch(`/api/customers/${params.customerId}`, {
       method: "PATCH",
@@ -281,7 +311,9 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         fixedMonthlyAmount: billingPlan === "fixed-monthly" ? Number(fixedMonthlyAmount) : 0,
         startingCounter:
           customer.isMonitor || billingPlan === "both" ? Number(startingCounter || "0") : undefined,
-        linkedCustomerIds: customer.isMonitor ? selectedLinkedIds : undefined
+        linkedCustomerIds: customer.isMonitor ? selectedLinkedIds : undefined,
+        discountValue: discountValueNum,
+        discountPercent: discountPercentNum
       })
     });
     const payload = (await response.json()) as { error?: string };
@@ -307,6 +339,8 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
               customer.isMonitor || billingPlan === "both"
                 ? Number(startingCounter || "0")
                 : prev.startingCounter,
+            discountValue: discountValueNum,
+            discountPercent: discountPercentNum,
             linkedCustomers: customer.isMonitor
               ? linkableCustomerOptions.filter((c) => selectedLinkedIds.includes(c.id))
               : prev.linkedCustomers
@@ -610,6 +644,34 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
                 </p>
               </label>
             ) : null}
+            {!customer.isMonitor && billingPlan !== "free" ? (
+              <>
+                <label>
+                  Discount amount (LBP)
+                  <input
+                    type="number"
+                    min={0}
+                    value={discountValue}
+                    onChange={(e) => setDiscountValue(e.target.value)}
+                    placeholder="0"
+                  />
+                </label>
+                <label>
+                  Discount (%)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={discountPercent}
+                    onChange={(e) => setDiscountPercent(e.target.value)}
+                    placeholder="0"
+                  />
+                  <p className="muted" style={{ margin: "4px 0 0" }}>
+                    Taken off every bill approved from now on. Past bills don&apos;t change.
+                  </p>
+                </label>
+              </>
+            ) : null}
           </div>
         ) : (
           <div className="info-grid">
@@ -667,6 +729,23 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
               <div>
                 <p className="muted">Starting Counter</p>
                 <p>{formatNumber(customer.startingCounter ?? 0)} kWh</p>
+              </div>
+            ) : null}
+            {!customer.isMonitor && customer.billingType !== "free" ? (
+              <div>
+                <p className="muted">Discount</p>
+                <p>
+                  {customer.discountValue || customer.discountPercent
+                    ? [
+                        customer.discountValue ? formatLbp(customer.discountValue) : null,
+                        customer.discountPercent
+                          ? `${formatNumber(customer.discountPercent, { maxDecimals: 2 })}%`
+                          : null
+                      ]
+                        .filter(Boolean)
+                        .join(" + ")
+                    : "None"}
+                </p>
               </div>
             ) : null}
             <div>
