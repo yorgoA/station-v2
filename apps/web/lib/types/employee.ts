@@ -32,6 +32,11 @@ export type EmployeePayment = {
   customerName: string;
   region: EmployeeRegion;
   amount: number;
+  /** Billing month the money pays (the 7th of it); the day received for an advance. */
   date: string;
+  /** Day the money came in; empty on payments recorded before this was kept. */
+  receivedOn: string;
+  /** Not used by any bill yet. */
+  isAdvance: boolean;
   receipt: string;
 };

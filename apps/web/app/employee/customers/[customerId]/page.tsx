@@ -38,6 +38,8 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
       id: string;
       amount: number;
       paymentDate: string;
+      receivedOn: string;
+      isAdvance: boolean;
       receiptRef: string;
     }>;
   } | null>(null);
@@ -405,6 +407,7 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
                   <th>New Counter</th>
                   <th>kWh</th>
                   <th>Amount</th>
+                  <th>Paid so far</th>
                   <th>Remaining</th>
                   <th>Status</th>
                   <th>Counter photo</th>
@@ -425,6 +428,7 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
                       <td>{bill.newCounter}</td>
                       <td>{bill.consumptionKwh}</td>
                       <td>{formatLbp(bill.amount)}</td>
+                      <td>{formatLbp(bill.amount - bill.remainingAmount)}</td>
                       <td>{formatLbp(bill.remainingAmount)}</td>
                       <td>{bill.status}</td>
                       <td onClick={(e) => e.stopPropagation()}>
@@ -463,7 +467,8 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
             <table>
               <thead>
                 <tr>
-                  <th>Date</th>
+                  <th>For</th>
+                  <th>Received on</th>
                   <th>Amount</th>
                   <th>Receipt Ref</th>
                 </tr>
@@ -476,7 +481,8 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
                     style={{ cursor: "pointer" }}
                     title="Click to view details"
                   >
-                    <td>{payment.paymentDate || "-"}</td>
+                    <td>{payment.isAdvance ? "Next bill (advance)" : payment.paymentDate.slice(0, 7)}</td>
+                    <td>{payment.receivedOn || "-"}</td>
                     <td>{formatLbp(payment.amount)}</td>
                     <td>{payment.receiptRef || "-"}</td>
                   </tr>
@@ -550,8 +556,16 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
             ) : selectedPayment ? (
               <div className="info-grid">
                 <div>
-                  <p className="muted">Date</p>
-                  <p>{selectedPayment.paymentDate || "-"}</p>
+                  <p className="muted">For</p>
+                  <p>
+                    {selectedPayment.isAdvance
+                      ? "Next bill (advance)"
+                      : selectedPayment.paymentDate.slice(0, 7)}
+                  </p>
+                </div>
+                <div>
+                  <p className="muted">Received on</p>
+                  <p>{selectedPayment.receivedOn || "-"}</p>
                 </div>
                 <div>
                   <p className="muted">Amount</p>

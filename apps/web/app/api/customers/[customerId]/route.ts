@@ -68,7 +68,7 @@ export async function GET(_request: Request, { params }: { params: { customerId:
         .order("month_key", { ascending: false }),
       supabase
         .from("payments")
-        .select("id, amount, payment_date, receipt_image_url")
+        .select("id, amount, payment_date, received_on, is_advance, receipt_image_url")
         .eq("customer_id", customerId)
         .order("payment_date", { ascending: false })
     ]);
@@ -166,6 +166,8 @@ export async function GET(_request: Request, { params }: { params: { customerId:
           id: p.id,
           amount: Number(p.amount ?? 0),
           paymentDate: String(p.payment_date ?? ""),
+          receivedOn: String(p.received_on ?? ""),
+          isAdvance: Boolean(p.is_advance),
           receiptRef: String(p.receipt_image_url ?? "")
         })) ?? []
     });
