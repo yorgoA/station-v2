@@ -23,6 +23,11 @@ test.describe("unauthenticated", () => {
     const res = await request.get("/api/customers");
     expect(res.status()).toBe(401);
   });
+
+  test("GET /api/today is rejected without a session", async ({ request }) => {
+    const res = await request.get("/api/today");
+    expect(res.status()).toBe(401);
+  });
 });
 
 test.describe("role boundaries", () => {
@@ -50,6 +55,20 @@ test.describe("role boundaries", () => {
   test("employee cannot list QR modification alerts (manager-only)", async () => {
     const ctx = await contextFor("employee");
     const res = await ctx.get("/api/qr-collections/modifications");
+    expect(res.status()).toBe(403);
+    await ctx.dispose();
+  });
+
+  test("employee cannot read the owner's Today figures", async () => {
+    const ctx = await contextFor("employee");
+    const res = await ctx.get("/api/today");
+    expect(res.status()).toBe(403);
+    await ctx.dispose();
+  });
+
+  test("collector cannot read the owner's Today figures", async () => {
+    const ctx = await contextFor("collector");
+    const res = await ctx.get("/api/today");
     expect(res.status()).toBe(403);
     await ctx.dispose();
   });
@@ -83,6 +102,16 @@ test.describe("positive controls (should succeed)", () => {
     expect(res.status()).toBe(200);
     const body = await res.json();
     expect(Array.isArray(body.customers)).toBe(true);
+    await ctx.dispose();
+  });
+
+  test("manager can read the Today figures shown on /today", async () => {
+    const ctx = await contextFor("manager");
+    const res = await ctx.get("/api/today");
+    expect(res.status()).toBe(200);
+    const body = await res.json();
+    expect(typeof body.cash.todayTotal).toBe("number");
+    expect(Array.isArray(body.alerts)).toBe(true);
     await ctx.dispose();
   });
 });

@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
+import { ACCOUNT_ROLES, describeRoleSaveError, type AccountRole } from "../../../../lib/auth/role-home";
 
 type CreateAccountBody = {
   fullName: string;
   email: string;
-  role: "manager" | "employee" | "collector";
+  role: AccountRole;
   password: string;
 };
 
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
     if (!body.fullName?.trim() || !body.email?.trim()) {
       return NextResponse.json({ error: "fullName and email are required." }, { status: 400 });
     }
-    if (!["manager", "employee", "collector"].includes(body.role)) {
+    if (!ACCOUNT_ROLES.includes(body.role)) {
       return NextResponse.json({ error: "Invalid role." }, { status: 400 });
     }
     if (!body.password || body.password.length < 8) {
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
       // Roll back the auth user so we don't end up with a login-capable account
       // that the app can never resolve an actor for.
       await supabase.auth.admin.deleteUser(created.user.id);
-      return NextResponse.json({ error: appUserError.message }, { status: 500 });
+      return NextResponse.json({ error: describeRoleSaveError(appUserError.message) }, { status: 500 });
     }
 
     return NextResponse.json({ ok: true, id: created.user.id });
