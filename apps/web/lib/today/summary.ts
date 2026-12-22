@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ENTRY_UNLOCK_DAY } from "../constants/months";
 import { formatNumber } from "../format";
+import { fetchAll } from "../supabase/fetch-all";
 import type { TodayAlert, TodayBillsRegion, TodayLateBillCustomer, TodaySummary } from "../types/today";
 import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from "./station-day";
 
@@ -10,26 +11,16 @@ import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from 
  * payments exactly as they were posted.
  */
 
-const PAGE_SIZE = 1000;
-
 type QueryPage<Row> = { data: Row[] | null; error: { message: string } | null };
 
-/**
- * Supabase returns at most 1,000 rows per request, without saying so. This
- * reads every page; `page` must build a fresh query each time, ordered by a
- * unique column so no row is skipped or repeated between pages.
- */
+/** Every row of a list (see fetchAll); a failed read becomes an error naming what was being read. */
 async function readAll<Row>(
   what: string,
   page: (from: number, to: number) => PromiseLike<QueryPage<Row>>
 ): Promise<Row[]> {
-  const rows: Row[] = [];
-  for (let from = 0; ; from += PAGE_SIZE) {
-    const { data, error } = await page(from, from + PAGE_SIZE - 1);
-    if (error) throw new Error(`Today summary: reading ${what} failed: ${error.message}`);
-    rows.push(...(data ?? []));
-    if ((data?.length ?? 0) < PAGE_SIZE) return rows;
-  }
+  const { data, error } = await fetchAll(page);
+  if (error) throw new Error(`Today summary: reading ${what} failed: ${error.message}`);
+  return data ?? [];
 }
 
 function unwrap<Row>(what: string, result: QueryPage<Row>): Row[] {
