@@ -1550,6 +1550,67 @@ input::placeholder {
   background: var(--warning);
 }
 
+/* The one alert that sits above everything: tap it to jump to the list. */
+.today-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--warning-border);
+  border-radius: var(--radius-lg);
+  background: var(--warning-muted);
+  color: var(--text);
+  font-size: 0.9375rem;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.today-banner .today-alert-dot {
+  margin-top: 0;
+  background: var(--warning);
+}
+
+.today-banner-arrow {
+  margin-left: auto;
+  color: var(--warning);
+  font-weight: 600;
+}
+
+#today-late {
+  scroll-margin-top: 12px;
+}
+
+.today-late {
+  margin-top: 14px;
+}
+
+.today-late li {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.today-late-main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9375rem;
+}
+
+.today-late-name {
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.today-late-rule {
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+  color: var(--text-subtle);
+}
+
 .today-footer {
   padding: 8px 0 4px;
   text-align: center;

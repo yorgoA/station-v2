@@ -24,6 +24,14 @@ function monthName(monthKey: string): string {
   return formatDayKey(`${monthKey}-01`, { month: "long" });
 }
 
+/** "November", with the year only when it is not the current one. */
+function monthLabel(monthKey: string, todayKey: string): string {
+  return formatDayKey(`${monthKey}-01`, {
+    month: "long",
+    ...(monthKey.slice(0, 4) === todayKey.slice(0, 4) ? {} : { year: "numeric" })
+  });
+}
+
 function plural(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`;
 }
@@ -72,6 +80,8 @@ function RefreshIcon() {
 
 export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut }: TodayViewProps) {
   const { cash, bills, energy, alerts } = data;
+  const late = data.lateLargeBills;
+  const largeBill = `${formatNumber(late.thresholdUsd)} USD`;
   const updatedAt = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
     minute: "2-digit",
@@ -112,6 +122,19 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
         {refreshError ? <span className="today-stale">{refreshError} </span> : null}
         Updated {updatedAt}
       </p>
+
+      {late.customers.length > 0 ? (
+        <a href="#today-late" className="today-banner">
+          <span className="today-alert-dot" aria-hidden />
+          <span>
+            <strong>{plural(late.customers.length, "customer", "customers")}</strong> with a bill above{" "}
+            {largeBill} not paid
+          </span>
+          <span className="today-banner-arrow" aria-hidden>
+            &darr;
+          </span>
+        </a>
+      ) : null}
 
       <section className="today-card" aria-labelledby="today-cash">
         <h2 id="today-cash" className="today-label">
@@ -254,6 +277,49 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
           </>
         ) : (
           <p className="today-sub">No bills have been posted yet.</p>
+        )}
+      </section>
+
+      <section className="today-card" id="today-late" aria-labelledby="today-late-title">
+        <h2 id="today-late-title" className="today-label">
+          Large bills not paid
+        </h2>
+        {!late.checked ? (
+          <p className="today-sub">Bills above {largeBill} cannot be checked: no dollar rate is saved yet.</p>
+        ) : late.customers.length === 0 ? (
+          <p className="today-sub">
+            No bill above {largeBill} is unpaid after the {late.dueDay}th.
+          </p>
+        ) : (
+          <>
+            <p className="today-hero">
+              <Lbp value={late.remaining} />
+            </p>
+            <p className="today-sub">
+              {plural(late.customers.length, "customer", "customers")} · about{" "}
+              {formatNumber(late.remainingUsd)} USD
+            </p>
+            <ul className="today-late">
+              {late.customers.map((customer) => (
+                <li key={customer.customerNumber}>
+                  <div className="today-late-main">
+                    <span className="today-late-name">{customer.customerName}</span>
+                    <Lbp value={customer.remaining} className="today-row-value" />
+                  </div>
+                  <p className="today-sub">
+                    {customer.customerNumber} · {customer.regionName} ·{" "}
+                    {customer.billCount === 1
+                      ? `${monthLabel(customer.oldestMonthKey, data.todayKey)} bill`
+                      : `${formatNumber(customer.billCount)} bills since ${monthLabel(customer.oldestMonthKey, data.todayKey)}`}{" "}
+                    · {plural(customer.daysLate, "day", "days")} late
+                  </p>
+                </li>
+              ))}
+            </ul>
+            <p className="today-sub today-late-rule">
+              Bills above {largeBill}, still unpaid after the {late.dueDay}th.
+            </p>
+          </>
         )}
       </section>
 

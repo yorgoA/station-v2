@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ENTRY_UNLOCK_DAY } from "../constants/months";
-import type { TodayAlert, TodayBillsRegion, TodaySummary } from "../types/today";
+import { formatNumber } from "../format";
+import type { TodayAlert, TodayBillsRegion, TodayLateBillCustomer, TodaySummary } from "../types/today";
 import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from "./station-day";
 
 /**
@@ -61,10 +62,20 @@ type BillRow = {
   remaining_amount: Amount;
   consumption_kwh: Amount;
   region_id: string;
-  customers: Joined<{ is_free_customer: boolean | null }>;
+  customers: Joined<{ is_free_customer: boolean | null; customer_number: string | null }>;
 };
 type UnpaidBillRow = { customer_id: string; remaining_amount: Amount };
 type GeneratorRow = { region_id: string; generator_kwh: Amount };
+type TariffRow = { month_key: string; usd_rate: Amount };
+type LargeBillRow = {
+  customer_id: string;
+  month_key: string;
+  region_id: string;
+  amount: Amount;
+  remaining_amount: Amount;
+  created_at: string;
+  customers: Joined<{ customer_number: string | null; full_name: string | null }>;
+};
 
 function num(value: Amount): number {
   const n = Number(value ?? 0);
@@ -127,6 +138,28 @@ const COLLECTION_WAIT_ALERT_DAYS = 3;
 const APPROVAL_WAIT_WARNING_DAYS = 3;
 /** "Readings not sent yet" is only raised this close to the end of the entry window. */
 const ENTRY_CLOSING_ALERT_DAYS = 7;
+/** A bill above this many dollars is a large bill. */
+const LARGE_BILL_USD = 1000;
+/** Customers have until this day of the month to pay. */
+const LATE_BILL_DUE_DAY = 10;
+
+/**
+ * The last day a bill can be paid without being late: the first 10th on or
+ * after the day it was posted. A bill posted long after its month (a late
+ * posting, or one loaded from the old system) does not get a fresh delay: it
+ * is due on the 10th two months after its month at the latest, which is the
+ * latest due day a bill posted on time can have.
+ */
+function billDueDayKey(monthKey: string, postedDayKey: string): string {
+  const day = String(LATE_BILL_DUE_DAY).padStart(2, "0");
+  const postedMonth = postedDayKey.slice(0, 7);
+  const afterPosting =
+    Number(postedDayKey.slice(8, 10)) <= LATE_BILL_DUE_DAY
+      ? `${postedMonth}-${day}`
+      : `${addMonths(postedMonth, 1)}-${day}`;
+  const latest = `${addMonths(monthKey, 2)}-${day}`;
+  return afterPosting < latest ? afterPosting : latest;
+}
 
 export async function buildTodaySummary(
   supabase: SupabaseClient,
@@ -147,7 +180,8 @@ export async function buildTodaySummary(
     openBatchesResult,
     entryBatchesResult,
     billableCustomers,
-    correctedResult
+    correctedResult,
+    tariffs
   ] = await Promise.all([
     supabase.from("regions").select("id, code, name").eq("is_active", true).order("name"),
     // Only payments a person recorded in the app. Rows loaded from the old
@@ -189,7 +223,11 @@ export async function buildTodaySummary(
       .from("qr_collection_logs")
       .select("id", { count: "exact", head: true })
       .eq("modified_by_employee", true)
-      .gte("validated_by_employee_at", weekStartIso)
+      .gte("validated_by_employee_at", weekStartIso),
+    // One row per month: its kWh price and, when entered, the dollar rate.
+    readAll<TariffRow>("monthly prices", (from, to) =>
+      supabase.from("monthly_kwh_tariffs").select("month_key, usd_rate").order("month_key").range(from, to)
+    )
   ]);
 
   const regions = unwrap<RegionRow>("regions", regionsResult);
@@ -210,14 +248,25 @@ export async function buildTodaySummary(
   const waitingApprovalMonths = Array.from(
     new Set(openBatches.filter((batch) => batch.status === "pending_review").map((batch) => batch.month_key))
   );
+  const pricedMonths = new Set(tariffs.map((row) => row.month_key));
 
-  const [monthBills, olderUnpaidBills, generatorResult, tariffResult] = await Promise.all([
+  // LBP per dollar, by month -- the rate the printed bill uses for its USD line.
+  const usdRateByMonth = new Map<string, number>();
+  for (const row of tariffs) {
+    const rate = num(row.usd_rate);
+    if (rate > 0) usdRateByMonth.set(row.month_key, rate);
+  }
+  const ratedMonths = Array.from(usdRateByMonth.keys()).sort();
+  const newestUsdRate = usdRateByMonth.get(ratedMonths[ratedMonths.length - 1] ?? "") ?? null;
+  const lowestUsdRate = ratedMonths.length > 0 ? Math.min(...Array.from(usdRateByMonth.values())) : null;
+
+  const [monthBills, olderUnpaidBills, generatorResult, largeUnpaidBills] = await Promise.all([
     billMonthKey
       ? readAll<BillRow>("bills", (from, to) =>
           supabase
             .from("bills")
             .select(
-              "id, amount, paid_amount, remaining_amount, consumption_kwh, region_id, customers!inner(is_free_customer)"
+              "id, amount, paid_amount, remaining_amount, consumption_kwh, region_id, customers!inner(is_free_customer, customer_number)"
             )
             .eq("month_key", billMonthKey)
             .order("id")
@@ -241,14 +290,23 @@ export async function buildTodaySummary(
           .select("region_id, generator_kwh")
           .eq("month_key", billMonthKey)
       : Promise.resolve({ data: [], error: null }),
-    waitingApprovalMonths.length > 0
-      ? supabase.from("monthly_kwh_tariffs").select("month_key").in("month_key", waitingApprovalMonths)
-      : Promise.resolve({ data: [], error: null })
+    // Unpaid bills that can be above the dollar threshold in at least one
+    // month; each is then measured at its own month's rate below.
+    lowestUsdRate !== null
+      ? readAll<LargeBillRow>("large unpaid bills", (from, to) =>
+          supabase
+            .from("bills")
+            .select(
+              "id, customer_id, month_key, region_id, amount, remaining_amount, created_at, customers!inner(customer_number, full_name)"
+            )
+            .gt("remaining_amount", 0)
+            .gt("amount", LARGE_BILL_USD * lowestUsdRate)
+            .order("id")
+            .range(from, to)
+        )
+      : Promise.resolve([] as LargeBillRow[])
   ]);
   const generatorRows = unwrap<GeneratorRow>("generator readings", generatorResult);
-  const pricedMonths = new Set(
-    unwrap<{ month_key: string }>("kWh prices", tariffResult).map((row) => row.month_key)
-  );
 
   // ---- cash --------------------------------------------------------------
   const totalByDay = new Map<string, number>();
@@ -302,8 +360,11 @@ export async function buildTodaySummary(
     billsByRegion.set(bill.region_id, totals);
 
     const kwh = kwhByRegion.get(bill.region_id) ?? { paying: 0, free: 0 };
-    if (joined(bill.customers)?.is_free_customer) kwh.free += num(bill.consumption_kwh);
-    else kwh.paying += num(bill.consumption_kwh);
+    const customer = joined(bill.customers);
+    if (!customer?.is_free_customer) kwh.paying += num(bill.consumption_kwh);
+    // A monitor meter ("M-") is never charged, but it is not a free customer:
+    // it measures a line whose energy is already on its customers' own meters.
+    else if (!String(customer.customer_number ?? "").startsWith("M-")) kwh.free += num(bill.consumption_kwh);
     kwhByRegion.set(bill.region_id, kwh);
   }
   const billRegions: TodayBillsRegion[] = Array.from(billsByRegion, ([regionId, totals]) => ({
@@ -317,6 +378,46 @@ export async function buildTodaySummary(
   }));
   const sumRegions = (pick: (region: TodayBillsRegion) => number) =>
     billRegions.reduce((sum, region) => sum + pick(region), 0);
+
+  // ---- large bills still unpaid after their due day ------------------------
+  type LateEntry = Omit<TodayLateBillCustomer, "daysLate"> & { firstDueDayKey: string };
+  const lateByCustomer = new Map<string, LateEntry>();
+  for (const bill of largeUnpaidBills) {
+    // A month with no rate of its own is measured at the newest known rate.
+    const rate = usdRateByMonth.get(bill.month_key) ?? newestUsdRate;
+    if (!rate || num(bill.amount) / rate <= LARGE_BILL_USD) continue;
+    const dueDayKey = billDueDayKey(bill.month_key, dayKeyInZone(new Date(bill.created_at)));
+    if (todayKey <= dueDayKey) continue;
+
+    const remaining = num(bill.remaining_amount);
+    const customer = joined(bill.customers);
+    const entry = lateByCustomer.get(bill.customer_id) ?? {
+      customerNumber: customer?.customer_number ?? "",
+      customerName: customer?.full_name ?? "Unknown customer",
+      regionName: regionName(bill.region_id),
+      remaining: 0,
+      remainingUsd: 0,
+      billCount: 0,
+      oldestMonthKey: bill.month_key,
+      firstDueDayKey: dueDayKey
+    };
+    entry.remaining += remaining;
+    entry.remainingUsd += remaining / rate;
+    entry.billCount += 1;
+    if (bill.month_key < entry.oldestMonthKey) entry.oldestMonthKey = bill.month_key;
+    if (dueDayKey < entry.firstDueDayKey) entry.firstDueDayKey = dueDayKey;
+    lateByCustomer.set(bill.customer_id, entry);
+  }
+  const lateCustomers: TodayLateBillCustomer[] = Array.from(lateByCustomer.values())
+    .sort((a, b) => b.remaining - a.remaining || a.customerName.localeCompare(b.customerName))
+    .map(({ firstDueDayKey, ...entry }) => ({
+      ...entry,
+      remaining: money(entry.remaining),
+      remainingUsd: money(entry.remainingUsd),
+      daysLate: daysBetween(firstDueDayKey, todayKey)
+    }));
+  // With bills but no dollar rate anywhere, no bill can be measured.
+  const largeBillsChecked = lowestUsdRate !== null || billMonthKey === null;
 
   // ---- energy of the same month -------------------------------------------
   const generatorByRegion = new Map(generatorRows.map((row) => [row.region_id, num(row.generator_kwh)]));
@@ -339,6 +440,22 @@ export async function buildTodaySummary(
   const notes: TodayAlert[] = [];
   const byMonthThenRegion = (a: BatchRow, b: BatchRow) =>
     a.month_key.localeCompare(b.month_key) || regionName(a.region_id).localeCompare(regionName(b.region_id));
+
+  if (lateCustomers.length > 0) {
+    const named = lateCustomers.slice(0, 2).map((customer) => customer.customerName);
+    const others = lateCustomers.length - named.length;
+    warnings.push({
+      level: "warning",
+      title: `${lateCustomers.length} ${lateCustomers.length === 1 ? "customer has" : "customers have"} a bill above ${formatNumber(LARGE_BILL_USD)} USD still unpaid`,
+      detail: `${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`
+    });
+  } else if (!largeBillsChecked) {
+    notes.push({
+      level: "info",
+      title: `Bills above ${formatNumber(LARGE_BILL_USD)} USD cannot be checked`,
+      detail: "No dollar rate is saved yet. It is entered with the month's kWh price."
+    });
+  }
 
   for (const batch of openBatches.filter((b) => b.status === "pending_review").sort(byMonthThenRegion)) {
     const waited = batch.submitted_at ? daysBetween(dayKeyInZone(new Date(batch.submitted_at)), todayKey) : 0;
@@ -432,6 +549,14 @@ export async function buildTodaySummary(
         amount: money(olderUnpaidBills.reduce((sum, bill) => sum + num(bill.remaining_amount), 0)),
         customerCount: new Set(olderUnpaidBills.map((bill) => bill.customer_id)).size
       }
+    },
+    lateLargeBills: {
+      thresholdUsd: LARGE_BILL_USD,
+      dueDay: LATE_BILL_DUE_DAY,
+      checked: largeBillsChecked,
+      customers: lateCustomers,
+      remaining: money(lateCustomers.reduce((sum, customer) => sum + customer.remaining, 0)),
+      remainingUsd: money(lateCustomers.reduce((sum, customer) => sum + customer.remainingUsd, 0))
     },
     energy: {
       monthKey: billMonthKey,

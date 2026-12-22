@@ -52,6 +52,35 @@ export type TodayEnergy = {
   generatorMissingFor: string[];
 };
 
+/** A customer with at least one large bill still unpaid after its due day. */
+export type TodayLateBillCustomer = {
+  customerNumber: string;
+  customerName: string;
+  regionName: string;
+  /** Still owed on this customer's late large bills, in LBP. */
+  remaining: number;
+  /** The same in dollars, each bill at its own month's rate. */
+  remainingUsd: number;
+  billCount: number;
+  /** Month of the oldest of those bills. */
+  oldestMonthKey: string;
+  /** Days since the oldest of those bills became late. */
+  daysLate: number;
+};
+
+export type TodayLateLargeBills = {
+  /** A bill is "large" above this many dollars. */
+  thresholdUsd: number;
+  /** A bill is late once this day of the month has passed after its posting. */
+  dueDay: number;
+  /** False when bills exist but no dollar rate is saved, so none can be measured. */
+  checked: boolean;
+  /** Largest amount first. */
+  customers: TodayLateBillCustomer[];
+  remaining: number;
+  remainingUsd: number;
+};
+
 export type TodayAlert = {
   level: "warning" | "info";
   title: string;
@@ -64,6 +93,7 @@ export type TodaySummary = {
   todayKey: string;
   cash: TodayCash;
   bills: TodayBills;
+  lateLargeBills: TodayLateLargeBills;
   energy: TodayEnergy;
   alerts: TodayAlert[];
 };
