@@ -81,8 +81,20 @@ export type TodayLateLargeBills = {
   remainingUsd: number;
 };
 
+/** What an alert is about, so a page that can act on it knows where to send the person. */
+export type TodayAlertKind =
+  | "large-bills"
+  | "large-bills-unchecked"
+  | "approval-waiting"
+  | "price-missing"
+  | "sent-back"
+  | "readings-not-sent"
+  | "collector-waiting"
+  | "collector-corrected";
+
 export type TodayAlert = {
   level: "warning" | "info";
+  kind: TodayAlertKind;
   title: string;
   detail?: string;
 };
