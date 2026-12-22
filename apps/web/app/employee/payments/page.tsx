@@ -8,6 +8,7 @@ import { type EmployeePayment, type EmployeeRegion } from "../../../lib/types/em
 import { monthKeyFromDate } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { shrinkPhoto } from "../../../lib/images/shrink-photo";
 
 type CustomerOption = { id: string; customerNumber: string; fullName: string; isMonitor?: boolean };
 type UnpaidBill = { monthKey: string; amount: number; remainingAmount: number };
@@ -16,6 +17,9 @@ function todayKey() {
   const now = new Date();
   return `${monthKeyFromDate(now)}-${String(now.getDate()).padStart(2, "0")}`;
 }
+
+/** Same size as the server keeps (lib/receipts/receipt-image), so the receipt is only made lighter to send. */
+const RECEIPT_PHOTO_SHRINK = { maxEdge: 1600, quality: 0.85, targetBytes: 600 * 1024 };
 
 export default function EmployeePaymentsPage() {
   const router = useRouter();
@@ -160,7 +164,19 @@ export default function EmployeePaymentsPage() {
     setMessage("");
     try {
       const uploadForm = new FormData();
-      uploadForm.append("file", receiptFile);
+      // A phone photo is several megabytes, more than one request may carry: it is
+      // shrunk on the device first. A file the browser cannot open goes as it is.
+      let receiptToSend: Blob = receiptFile;
+      try {
+        receiptToSend = (await shrinkPhoto(receiptFile, RECEIPT_PHOTO_SHRINK)).blob;
+      } catch {
+        receiptToSend = receiptFile;
+      }
+      uploadForm.append(
+        "file",
+        receiptToSend,
+        receiptToSend === receiptFile ? receiptFile.name : "receipt.jpg"
+      );
       const uploadResponse = await fetch("/api/receipt/upload", { method: "POST", body: uploadForm });
       const uploadPayload = (await uploadResponse.json()) as { url?: string; error?: string };
       if (!uploadResponse.ok || !uploadPayload.url) {

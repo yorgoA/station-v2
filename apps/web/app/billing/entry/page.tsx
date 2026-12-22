@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { type BillingEntryRow } from "../../../lib/types/billing";
 import {
@@ -18,7 +18,15 @@ import {
   isFreeWithoutReading,
   isReadingComplete
 } from "../../../lib/billing/billing-types";
+import {
+  METER_PHOTO_MAX_EDGE,
+  METER_PHOTO_QUALITY,
+  METER_PHOTO_TARGET_BYTES,
+  parseMeterPhotoRef
+} from "../../../lib/billing/meter-photos";
+import { uploadMeterPhoto } from "../../../lib/billing/meter-photo-upload";
 import { formatLbp } from "../../../lib/format";
+import { blobToDataUrl, dataUrlToBlob, shrinkPhoto } from "../../../lib/images/shrink-photo";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
 
@@ -51,6 +59,44 @@ type BatchReviewItem = {
   reviewNote?: string;
 };
 
+/** Where a photo picked on this device stands. A row with no entry here has nothing in progress. */
+type PhotoSendState = {
+  status: "sending" | "failed" | "unreadable";
+  message?: string;
+};
+
+const METER_PHOTO_SHRINK = {
+  maxEdge: METER_PHOTO_MAX_EDGE,
+  quality: METER_PHOTO_QUALITY,
+  targetBytes: METER_PHOTO_TARGET_BYTES
+};
+
+function toImageHref(value?: string) {
+  const raw = String(value ?? "").trim();
+  if (!raw) return "";
+  if (raw.startsWith("data:image/")) return raw;
+  if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
+  if (raw.startsWith("/")) return raw;
+  if (raw.startsWith("uploads/")) return "";
+  return "";
+}
+
+/**
+ * What to show for a row's photo: the copy still on this device, else the saved
+ * one. Empty when there is no real photo (a bare file name is not a photo).
+ */
+function photoHref(unsentPhoto: string | undefined, counterImageName?: string) {
+  if (unsentPhoto && unsentPhoto.startsWith("data:image/")) return unsentPhoto;
+  return toImageHref(counterImageName);
+}
+
+function withoutKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record;
+  const next = { ...record };
+  delete next[key];
+  return next;
+}
+
 function BillingEntryContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -67,7 +113,11 @@ function BillingEntryContent() {
   const [batchReviewItems, setBatchReviewItems] = useState<BatchReviewItem[] | null>(null);
   const [batchManagerNote, setBatchManagerNote] = useState<string>("");
   const [reviewFeedback, setReviewFeedback] = useState<Record<string, ReviewRowFeedback>>({});
+  // Photos picked on this device that are not on the server yet (shrunk, as data URLs).
+  // Once a photo is sent, the row keeps its address instead and the copy here is dropped.
   const [counterImageDataByRowId, setCounterImageDataByRowId] = useState<Record<string, string>>({});
+  const [photoSendByRowId, setPhotoSendByRowId] = useState<Record<string, PhotoSendState>>({});
+  const [isSubmitting, setIsSubmitting] = useState(false);
   const [imageModalSrc, setImageModalSrc] = useState<string>("");
   const [submittedBaselineByRowId, setSubmittedBaselineByRowId] = useState<
     Record<string, SubmittedRowBaseline>
@@ -76,6 +126,67 @@ function BillingEntryContent() {
   const [proposingFixRows, setProposingFixRows] = useState<Record<string, boolean>>({});
 
   const periodKey = `${monthKey}|${regionFilter}`;
+  // Photos are sent one at a time. A send that ends after its row got another
+  // photo, or after another month or region was opened, is ignored.
+  const periodKeyRef = useRef(periodKey);
+  periodKeyRef.current = periodKey;
+  // The month and region whose rows are on screen. Until they are loaded, what
+  // is on screen belongs to nothing (or to the period just left) and must not
+  // be saved as this period's draft: that would wipe the real one.
+  const loadedPeriodKeyRef = useRef<string | null>(null);
+  const photoQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const photoTicketByRowIdRef = useRef<Record<string, number>>({});
+  const photoJobByRowIdRef = useRef<Record<string, { dataUrl: string; job: Promise<string | null> }>>({});
+
+  /**
+   * Sends one photo kept on this device, after the ones already waiting. Gives
+   * the saved address, or null when it was not sent (the reason is then shown
+   * on the row, and the photo stays on this device).
+   */
+  const sendRowPhoto = useCallback(
+    (rowId: string, dataUrl: string): Promise<string | null> => {
+      const running = photoJobByRowIdRef.current[rowId];
+      if (running && running.dataUrl === dataUrl) return running.job;
+
+      const sentFor = { monthKey, regionCode: regionFilter, periodKey: `${monthKey}|${regionFilter}` };
+      const ticket = (photoTicketByRowIdRef.current[rowId] ?? 0) + 1;
+      photoTicketByRowIdRef.current[rowId] = ticket;
+      const stillWanted = () =>
+        photoTicketByRowIdRef.current[rowId] === ticket && periodKeyRef.current === sentFor.periodKey;
+
+      setPhotoSendByRowId((prev) => ({ ...prev, [rowId]: { status: "sending" } }));
+      const job = photoQueueRef.current.then(async () => {
+        if (!stillWanted()) return null;
+        try {
+          // A photo kept by an older version of this page is still full size.
+          const shrunk = await shrinkPhoto(dataUrlToBlob(dataUrl), METER_PHOTO_SHRINK);
+          const ref = await uploadMeterPhoto({
+            monthKey: sentFor.monthKey,
+            regionCode: sentFor.regionCode,
+            photo: shrunk.blob
+          });
+          if (!stillWanted()) return null;
+          setRows((prev) => prev.map((row) => (row.id === rowId ? { ...row, counterImageName: ref } : row)));
+          setCounterImageDataByRowId((prev) => withoutKey(prev, rowId));
+          setPhotoSendByRowId((prev) => withoutKey(prev, rowId));
+          return ref;
+        } catch (error) {
+          if (stillWanted()) {
+            const message = error instanceof Error ? error.message : "The photo was not sent.";
+            setPhotoSendByRowId((prev) => ({ ...prev, [rowId]: { status: "failed", message } }));
+          }
+          return null;
+        } finally {
+          if (photoJobByRowIdRef.current[rowId]?.job === job) delete photoJobByRowIdRef.current[rowId];
+        }
+      });
+      photoJobByRowIdRef.current[rowId] = { dataUrl, job };
+      photoQueueRef.current = job;
+      return job;
+    },
+    [monthKey, regionFilter]
+  );
+
   const [entryWindowOpen, setEntryWindowOpen] = useState(false);
   const [unlockDateLabel, setUnlockDateLabel] = useState("");
   const [lockDateLabel, setLockDateLabel] = useState("");
@@ -141,7 +252,7 @@ function BillingEntryContent() {
         } else if (row.newCounter < row.previousCounter) {
           errors.newCounter = "New counter must be greater than or equal to previous counter.";
         }
-        if (!row.counterImageName) {
+        if (!photoHref(counterImageDataByRowId[row.id], row.counterImageName)) {
           errors.counterImageName = "Exactly one counter image is required.";
         }
       }
@@ -166,11 +277,18 @@ function BillingEntryContent() {
       }
     }
     return result;
-  }, [visibleRows, submittedBaselineByRowId]);
+  }, [visibleRows, submittedBaselineByRowId, counterImageDataByRowId]);
 
   const hasErrors = Object.keys(rowErrors).length > 0;
   const completedRows = visibleRows.filter((row) => {
     if (!isReadingComplete(row)) return false;
+    if (
+      billingTypeNeedsMeterReading(row.billingType) &&
+      !isFreeWithoutReading(row) &&
+      !photoHref(counterImageDataByRowId[row.id], row.counterImageName)
+    ) {
+      return false;
+    }
     if (row.isMonitor && !row.isFreeCustomer && !row.obligatoryLinkedToCustomerNumber) return false;
     return true;
   }).length;
@@ -181,22 +299,8 @@ function BillingEntryContent() {
       .toLowerCase();
   }
 
-  function toImageHref(value?: string) {
-    const raw = String(value ?? "").trim();
-    if (!raw) return "";
-    if (raw.startsWith("data:image/")) return raw;
-    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-    if (raw.startsWith("/")) return raw;
-    if (raw.startsWith("uploads/")) return "";
-    return "";
-  }
-
   function getRowPreviewImage(rowId: string, counterImageName?: string) {
-    const uploadedDataUrl = counterImageDataByRowId[rowId];
-    if (uploadedDataUrl && uploadedDataUrl.startsWith("data:image/")) {
-      return uploadedDataUrl;
-    }
-    return toImageHref(counterImageName);
+    return photoHref(counterImageDataByRowId[rowId], counterImageName);
   }
 
   useEffect(() => {
@@ -300,9 +404,11 @@ function BillingEntryContent() {
 
   useEffect(() => {
     if (!isHydrated) return;
+    loadedPeriodKeyRef.current = null;
     if (regionFilter === "all") {
       setRows([]);
       setCounterImageDataByRowId({});
+      setPhotoSendByRowId({});
       setSubmittedBaselineByRowId({});
       setValidatedFixRows({});
       return;
@@ -311,6 +417,7 @@ function BillingEntryContent() {
       skipNextSaveRef.current = true;
       setRows([]);
       setCounterImageDataByRowId({});
+      setPhotoSendByRowId({});
       setSubmittedBaselineByRowId({});
       setValidatedFixRows({});
       setSubmitAttempted(false);
@@ -319,6 +426,7 @@ function BillingEntryContent() {
     }
 
     const parsedDraftRows = readBillingDraftRows(monthKey, regionFilter) ?? [];
+    const loadedPeriodKey = `${monthKey}|${regionFilter}`;
 
     Promise.all([
       fetch(`/api/billing/entry-rows?month=${monthKey}&region=${regionFilter}`),
@@ -416,10 +524,19 @@ function BillingEntryContent() {
           }
         }
         const draftImages = await readBillingDraftImages(monthKey, regionFilter);
+        // Another month or region was opened while this one was loading: drop this answer.
+        if (periodKeyRef.current !== loadedPeriodKey) return;
         const mappedWithDraftImages = applyDraftImagesToRows(mapped, draftImages);
+        loadedPeriodKeyRef.current = loadedPeriodKey;
         skipNextSaveRef.current = true;
         setRows(mappedWithDraftImages);
         setCounterImageDataByRowId(draftImages);
+        setPhotoSendByRowId({});
+        // Photos left on this device by an earlier visit (no connection, page closed) go out now.
+        for (const row of mappedWithDraftImages) {
+          const pending = draftImages[row.id];
+          if (pending) void sendRowPhoto(row.id, pending);
+        }
         setSubmittedBaselineByRowId(nextBaselineByRowId);
         setValidatedFixRows({});
         setSubmitAttempted(false);
@@ -436,17 +553,28 @@ function BillingEntryContent() {
         }
       })
       .catch((error) => {
+        if (periodKeyRef.current !== loadedPeriodKey) return;
         skipNextSaveRef.current = true;
         setRows([]);
         setCounterImageDataByRowId({});
+        setPhotoSendByRowId({});
         setSubmittedBaselineByRowId({});
         setValidatedFixRows({});
         setBanner(error instanceof Error ? error.message : "Failed to load starter rows.");
       });
-  }, [entryUnlockedForEdit, isHydrated, monthKey, regionFilter, windowLabel, serverCurrentStatus]);
+  }, [
+    entryUnlockedForEdit,
+    isHydrated,
+    monthKey,
+    regionFilter,
+    windowLabel,
+    serverCurrentStatus,
+    sendRowPhoto
+  ]);
 
   useEffect(() => {
     if (!isHydrated || regionFilter === "all") return;
+    if (loadedPeriodKeyRef.current !== `${monthKey}|${regionFilter}`) return;
     if (skipNextSaveRef.current) {
       skipNextSaveRef.current = false;
       return;
@@ -466,22 +594,30 @@ function BillingEntryContent() {
   }
 
   async function handleImageChange(id: string, file?: File) {
-    updateRow(id, { counterImageName: file?.name });
+    const pickedIn = periodKey;
     if (!file) {
-      setCounterImageDataByRowId((prev) => {
-        const next = { ...prev };
-        delete next[id];
-        return next;
-      });
+      photoTicketByRowIdRef.current[id] = (photoTicketByRowIdRef.current[id] ?? 0) + 1;
+      updateRow(id, { counterImageName: undefined });
+      setCounterImageDataByRowId((prev) => withoutKey(prev, id));
+      setPhotoSendByRowId((prev) => withoutKey(prev, id));
       return;
     }
-    const dataUrl = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result ?? ""));
-      reader.onerror = () => reject(new Error("Failed to read image."));
-      reader.readAsDataURL(file);
-    });
+    let dataUrl: string;
+    try {
+      // Shrunk here, on the device, before it is kept, sent or saved.
+      const shrunk = await shrinkPhoto(file, METER_PHOTO_SHRINK);
+      dataUrl = await blobToDataUrl(shrunk.blob);
+    } catch (error) {
+      if (periodKeyRef.current !== pickedIn) return;
+      const message = error instanceof Error ? error.message : "This file could not be opened as a photo.";
+      // The photo the row already had, if any, stays.
+      setPhotoSendByRowId((prev) => ({ ...prev, [id]: { status: "unreadable", message } }));
+      return;
+    }
+    if (periodKeyRef.current !== pickedIn) return;
+    updateRow(id, { counterImageName: file.name });
     setCounterImageDataByRowId((prev) => ({ ...prev, [id]: dataUrl }));
+    void sendRowPhoto(id, dataUrl);
   }
 
   function saveDraftLocal() {
@@ -528,22 +664,59 @@ function BillingEntryContent() {
       setBanner("Nothing to submit — no readings were entered.");
       return;
     }
+    if (isSubmitting) return;
+    setIsSubmitting(true);
     try {
+      // Photos still on this device go first, one by one. The submission itself
+      // then carries only their addresses, so it stays small however many rows there are.
+      const sentRefByRowId: Record<string, string> = {};
+      const unsent = rowsToSubmit.filter(
+        (row) => billingTypeNeedsMeterReading(row.billingType) && counterImageDataByRowId[row.id]
+      );
+      if (unsent.length > 0) {
+        let notSent = 0;
+        for (const [index, row] of unsent.entries()) {
+          setBanner(`Sending photos: ${index + 1} of ${unsent.length}...`);
+          const ref = await sendRowPhoto(row.id, counterImageDataByRowId[row.id]);
+          if (ref) sentRefByRowId[row.id] = ref;
+          else notSent += 1;
+        }
+        if (notSent > 0) {
+          setBanner(
+            `${notSent} photo${notSent === 1 ? "" : "s"} could not be sent. Nothing was submitted and your readings are kept on this device. Check the connection, then press Submit For Review again.`
+          );
+          return;
+        }
+      }
+
+      setBanner("Submitting the readings...");
       const response = await fetch("/api/billing/submissions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           monthKey,
           regionCode: regionFilter,
-          rows: rowsToSubmit.map((row) => ({
-            ...row,
-            counterImageDataUrl: counterImageDataByRowId[row.id],
-            previousSubmittedNewCounter: submittedBaselineByRowId[row.id]?.newCounter,
-            previousSubmittedCounterImageName: submittedBaselineByRowId[row.id]?.counterImageName
-          }))
+          rows: rowsToSubmit.map((row) => {
+            const baseline = submittedBaselineByRowId[row.id];
+            const needsPhoto = billingTypeNeedsMeterReading(row.billingType);
+            const savedPhoto = parseMeterPhotoRef(row.counterImageName) ? row.counterImageName : undefined;
+            const photoRef = needsPhoto ? (sentRefByRowId[row.id] ?? savedPhoto) : undefined;
+            return {
+              ...row,
+              counterImageName: photoRef,
+              // The photo of the earlier submission is untouched: the server keeps the one it has
+              // (photos sent before photo storage existed live inside the database and are never sent back).
+              keepSubmittedCounterImage:
+                needsPhoto &&
+                !photoRef &&
+                Boolean(baseline?.counterImageName) &&
+                row.counterImageName === baseline?.counterImageName,
+              previousSubmittedNewCounter: baseline?.newCounter
+            };
+          })
         })
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json().catch(() => ({}))) as { error?: string };
       if (!response.ok) {
         setBanner(payload.error ?? "Submit failed.");
         return;
@@ -555,6 +728,8 @@ function BillingEntryContent() {
       router.push(`/employee/billing/preview?month=${monthKey}&region=${regionFilter}`);
     } catch (error) {
       setBanner(error instanceof Error ? error.message : "Unknown submit error.");
+    } finally {
+      setIsSubmitting(false);
     }
   }
 
@@ -683,6 +858,8 @@ function BillingEntryContent() {
                 const rowReadOnly = rowLocked || !entryUnlockedForEdit;
                 // For a free customer only the reading and its photo can be entered.
                 const profileReadOnly = rowReadOnly || row.isFreeCustomer;
+                const photoSend = photoSendByRowId[row.id];
+                const unsentPhoto = counterImageDataByRowId[row.id];
                 const consumption =
                   needsMeterReading && row.newCounter !== undefined && row.newCounter >= row.previousCounter
                     ? row.newCounter - row.previousCounter
@@ -842,16 +1019,41 @@ function BillingEntryContent() {
                           <input
                             type="file"
                             accept="image/*"
-                            disabled={rowReadOnly}
+                            disabled={rowReadOnly || isSubmitting}
                             onChange={(e) => handleImageChange(row.id, e.target.files?.[0])}
                           />
                         </label>
+                        {photoSend?.status === "sending" ? (
+                          <p className="muted" style={{ margin: "6px 0 0" }}>
+                            Sending the photo...
+                          </p>
+                        ) : photoSend ? (
+                          <p style={{ margin: "6px 0 0", color: "#b91c1c" }}>
+                            {photoSend.status === "failed" ? "Photo not sent yet. " : ""}
+                            {photoSend.message}{" "}
+                            {photoSend.status === "failed" && unsentPhoto ? (
+                              <button
+                                type="button"
+                                className="link-btn"
+                                onClick={() => void sendRowPhoto(row.id, unsentPhoto)}
+                              >
+                                Send again
+                              </button>
+                            ) : null}
+                          </p>
+                        ) : parseMeterPhotoRef(row.counterImageName) ? (
+                          <p className="muted" style={{ margin: "6px 0 0" }}>
+                            Photo saved.
+                          </p>
+                        ) : null}
                         {getRowPreviewImage(row.id, row.counterImageName) ? (
                           <div style={{ marginTop: 8 }}>
                             <img
                               src={getRowPreviewImage(row.id, row.counterImageName)}
                               alt={`Counter ${row.customerNumber}`}
                               title="Click to preview"
+                              loading="lazy"
+                              decoding="async"
                               onClick={() =>
                                 setImageModalSrc(getRowPreviewImage(row.id, row.counterImageName))
                               }
@@ -1013,8 +1215,12 @@ function BillingEntryContent() {
               <div className="card">
                 {visibleRows.length > 0 && (
                   <>
-                    <button onClick={saveDraftLocal}>Save Draft</button>{" "}
-                    <button onClick={submitForReview}>Submit For Review</button>{" "}
+                    <button onClick={saveDraftLocal} disabled={isSubmitting}>
+                      Save Draft
+                    </button>{" "}
+                    <button onClick={submitForReview} disabled={isSubmitting}>
+                      {isSubmitting ? "Submitting..." : "Submit For Review"}
+                    </button>{" "}
                   </>
                 )}
                 {banner && <p>{banner}</p>}
