@@ -1,50 +1,87 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "../../_components/app-shell";
 import { employeeNavItems } from "../../_components/role-nav";
 import { type EmployeePayment, type EmployeeRegion } from "../../../lib/types/employee";
-import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
+import { monthKeyFromDate } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+
+type CustomerOption = { id: string; customerNumber: string; fullName: string; isMonitor?: boolean };
+type UnpaidBill = { monthKey: string; amount: number; remainingAmount: number };
+
+function todayKey() {
+  const now = new Date();
+  return `${monthKeyFromDate(now)}-${String(now.getDate()).padStart(2, "0")}`;
+}
 
 export default function EmployeePaymentsPage() {
   const router = useRouter();
   const [selectedCustomerId, setSelectedCustomerId] = useState("");
-  const [monthKey, setMonthKey] = useState(CURRENT_MONTH_KEY);
+  const [customerSearch, setCustomerSearch] = useState("");
   const months = useAvailableMonths();
   const [amount, setAmount] = useState("");
+  const [receivedOn, setReceivedOn] = useState(todayKey);
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
+  const [receiptInputKey, setReceiptInputKey] = useState(0);
+  // Identifies this entry until it is saved, so sending it again cannot record it twice.
+  // Refs, not state: a second click must see them before the page is drawn again.
+  const requestId = useRef("");
+  const isSaving = useRef(false);
   const [isUploading, setIsUploading] = useState(false);
   const [payments, setPayments] = useState<EmployeePayment[]>([]);
-  const [customers, setCustomers] = useState<
-    Array<{
-      id: string;
-      customerNumber: string;
-      fullName: string;
-      region: EmployeeRegion;
-      ongoingBalance: number;
-      ongoingBalanceCarryOver?: number;
-      ongoingBalanceThisMonth?: number;
-    }>
-  >([]);
+  const [customers, setCustomers] = useState<CustomerOption[]>([]);
+  const [account, setAccount] = useState<{
+    customerId: string;
+    unpaidBills: UnpaidBill[];
+    advance: number;
+  } | null>(null);
+  const [reloadCount, setReloadCount] = useState(0);
   const [search, setSearch] = useState("");
   const [regionFilter, setRegionFilter] = useState<"all" | EmployeeRegion>("all");
   const [monthFilter, setMonthFilter] = useState<"all" | string>("all");
   const [message, setMessage] = useState("");
+
   useEffect(() => {
-    fetch(`/api/customers?region=all&month=${encodeURIComponent(monthKey)}`)
+    fetch("/api/customers?region=all")
       .then(async (response) => {
         if (!response.ok) throw new Error("Failed to load customers.");
-        const payload = (await response.json()) as { customers: typeof customers };
-        setCustomers(payload.customers ?? []);
-        if (!selectedCustomerId && payload.customers?.[0]?.id) {
-          setSelectedCustomerId(payload.customers[0].id);
-        }
+        const payload = (await response.json()) as { customers: CustomerOption[] };
+        setCustomers((payload.customers ?? []).filter((customer) => !customer.isMonitor));
       })
-      .catch(() => setCustomers([]));
-  }, [selectedCustomerId, monthKey]);
+      .catch(() => setMessage("The customer list could not be loaded. Reload the page."));
+  }, []);
+
+  // What the chosen customer still owes, read again after each payment.
+  useEffect(() => {
+    setAccount(null);
+    if (!selectedCustomerId) return;
+    let cancelled = false;
+    fetch(`/api/customers/${selectedCustomerId}`)
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Failed to load the customer's bills.");
+        const payload = (await response.json()) as {
+          bills: UnpaidBill[];
+          payments: Array<{ amount: number; isAdvance: boolean }>;
+        };
+        if (cancelled) return;
+        setAccount({
+          customerId: selectedCustomerId,
+          unpaidBills: payload.bills
+            .filter((bill) => bill.remainingAmount > 0)
+            .sort((a, b) => a.monthKey.localeCompare(b.monthKey)),
+          advance: payload.payments.reduce((sum, p) => (p.isAdvance ? sum + p.amount : sum), 0)
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setMessage("This customer's bills could not be loaded. Choose the customer again.");
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedCustomerId, reloadCount]);
 
   useEffect(() => {
     const params = new URLSearchParams();
@@ -57,11 +94,30 @@ export default function EmployeePaymentsPage() {
         setPayments(payload.payments ?? []);
       })
       .catch(() => setPayments([]));
-  }, [monthFilter, regionFilter]);
-  const selectedCustomer = useMemo(
-    () => customers.find((customer) => customer.id === selectedCustomerId),
-    [customers, selectedCustomerId]
-  );
+  }, [monthFilter, regionFilter, reloadCount]);
+
+  const customerOptions = useMemo(() => {
+    const wanted = customerSearch.trim().toLowerCase();
+    return customers.filter(
+      (customer) =>
+        !wanted ||
+        customer.id === selectedCustomerId ||
+        `${customer.fullName} ${customer.customerNumber}`.toLowerCase().includes(wanted)
+    );
+  }, [customers, customerSearch, selectedCustomerId]);
+
+  // Same order as record_customer_payment(): oldest bill first, the rest is an advance.
+  const preview = useMemo(() => {
+    let left = Math.max(0, Number(amount) || 0);
+    const rows = (account?.unpaidBills ?? []).map((bill) => {
+      const pays = Math.min(left, bill.remainingAmount);
+      left -= pays;
+      return { ...bill, pays, stillOwed: bill.remainingAmount - pays };
+    });
+    return { rows, extra: left };
+  }, [account, amount]);
+  const totalOwed = preview.rows.reduce((sum, row) => sum + row.remainingAmount, 0);
+  const totalPays = preview.rows.reduce((sum, row) => sum + row.pays, 0);
 
   const filteredPayments = useMemo(
     () =>
@@ -79,14 +135,9 @@ export default function EmployeePaymentsPage() {
     [payments, regionFilter, monthFilter, search]
   );
 
-  const totalCollected = filteredPayments.reduce((sum, payment) => sum + payment.amount, 0);
-  const selectedCustomerBalance = selectedCustomer?.ongoingBalance ?? 0;
-  const selectedCustomerPreviousBalance = selectedCustomer?.ongoingBalanceCarryOver ?? 0;
-  const selectedCustomerThisMonthBalance = selectedCustomer?.ongoingBalanceThisMonth ?? 0;
-
   async function handleRecordPayment() {
-    if (!selectedCustomer) {
-      setMessage("Please choose a customer.");
+    if (!account || account.customerId !== selectedCustomerId) {
+      setMessage(selectedCustomerId ? "Wait for the customer's bills to load." : "Please choose a customer.");
       return;
     }
     const parsedAmount = Number(amount);
@@ -94,11 +145,19 @@ export default function EmployeePaymentsPage() {
       setMessage("Payment amount must be greater than 0.");
       return;
     }
+    if (!receivedOn) {
+      setMessage("Please enter the day the money was received.");
+      return;
+    }
     if (!receiptFile) {
       setMessage("Please upload a receipt image.");
       return;
     }
+    if (isSaving.current) return;
+    isSaving.current = true;
+    if (!requestId.current) requestId.current = crypto.randomUUID();
     setIsUploading(true);
+    setMessage("");
     try {
       const uploadForm = new FormData();
       uploadForm.append("file", receiptFile);
@@ -113,29 +172,39 @@ export default function EmployeePaymentsPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
+          requestId: requestId.current,
           customerId: selectedCustomerId,
-          customerNumber: selectedCustomer.customerNumber,
-          customerName: selectedCustomer.fullName,
-          regionCode: selectedCustomer.region,
-          monthKey,
           amount: parsedAmount,
+          receivedOn,
           receiptImageUrl: uploadPayload.url
         })
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as {
+        error?: string;
+        result?: { applied: Array<{ monthKey: string; remaining: number }>; advance: number };
+      };
       if (!response.ok) {
         setMessage(payload.error ?? "Failed to record payment.");
+        setReloadCount((count) => count + 1);
         return;
       }
-      const refresh = await fetch(`/api/payments?month=${monthKey}&region=${selectedCustomer.region}`);
-      const refreshPayload = (await refresh.json()) as { payments: EmployeePayment[] };
-      setPayments(refreshPayload.payments ?? []);
+      const parts = (payload.result?.applied ?? []).map((bill) =>
+        bill.remaining > 0
+          ? `${bill.monthKey} still owes ${formatLbp(bill.remaining)}`
+          : `${bill.monthKey} is fully paid`
+      );
+      const advance = Number(payload.result?.advance ?? 0);
+      if (advance > 0) parts.push(`${formatLbp(advance)} is kept for the next bill`);
+      setMessage(`Payment recorded: ${parts.join(", ")}.`);
       setAmount("");
       setReceiptFile(null);
-      setMessage("Payment recorded successfully.");
+      setReceiptInputKey((key) => key + 1);
+      requestId.current = "";
+      setReloadCount((count) => count + 1);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unknown payment error.");
     } finally {
+      isSaving.current = false;
       setIsUploading(false);
     }
   }
@@ -152,68 +221,134 @@ export default function EmployeePaymentsPage() {
   return (
     <AppShell
       title="Payments"
-      subtitle="Record customer payment with receipt upload"
+      subtitle="Record any amount a customer pays, in full or in parts"
       navItems={employeeNavItems}
     >
       <div className="card">
         <h3 style={{ marginTop: 0 }}>Record Payment</h3>
         <div className="filters-grid">
+          <label htmlFor="payment-customer-search">
+            Find customer
+            <input
+              id="payment-customer-search"
+              value={customerSearch}
+              onChange={(e) => setCustomerSearch(e.target.value)}
+              placeholder="Name or number..."
+            />
+          </label>
           <label htmlFor="payment-customer">
             Customer
             <select
               id="payment-customer"
               value={selectedCustomerId}
-              onChange={(e) => setSelectedCustomerId(e.target.value)}
+              disabled={isUploading}
+              onChange={(e) => {
+                setSelectedCustomerId(e.target.value);
+                requestId.current = "";
+                setMessage("");
+              }}
             >
-              {customers.map((customer) => (
+              <option value="">Choose a customer</option>
+              {customerOptions.map((customer) => (
                 <option key={customer.id} value={customer.id}>
                   {customer.fullName} ({customer.customerNumber})
                 </option>
               ))}
             </select>
           </label>
-          <label htmlFor="payment-month">
-            Month
-            <select id="payment-month" value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
-              {months.map((month) => (
-                <option key={month} value={month}>
-                  {month}
-                </option>
-              ))}
-            </select>
-          </label>
           <label htmlFor="payment-amount">
-            Collected amount (LBP)
+            Amount received (LBP)
             <input
               id="payment-amount"
               type="number"
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              placeholder="Enter collected amount in LBP"
+              disabled={isUploading}
+              onChange={(e) => {
+                setAmount(e.target.value);
+                requestId.current = "";
+              }}
+              placeholder="Any amount"
+            />
+          </label>
+          <label htmlFor="payment-received-on">
+            Received on
+            <input
+              id="payment-received-on"
+              type="date"
+              value={receivedOn}
+              max={todayKey()}
+              disabled={isUploading}
+              onChange={(e) => setReceivedOn(e.target.value)}
             />
           </label>
         </div>
-        <div className="info-grid" style={{ marginTop: 10 }}>
-          <div>
-            <p className="muted">Previous balance carry-over</p>
-            <p className="kpi-value">{formatLbp(selectedCustomerPreviousBalance)}</p>
-          </div>
-          <div>
-            <p className="muted">This month ({monthKey})</p>
-            <p className="kpi-value">{formatLbp(selectedCustomerThisMonthBalance)}</p>
-          </div>
-          <div>
-            <p className="muted">Total due (through {monthKey})</p>
-            <p className="kpi-value">{formatLbp(selectedCustomerBalance)}</p>
-          </div>
-        </div>
         <p className="muted" style={{ marginTop: 8, marginBottom: 8 }}>
-          Total due includes unpaid bills from earlier months until they are paid. Partial payment is allowed;
-          any unpaid remainder stays on the bill.
+          Enter each payment when you receive it, even if it is only a part. It pays the oldest bills first,
+          and anything extra is kept for the next bill.
         </p>
+        {selectedCustomerId && !account ? <p className="muted">Loading bills...</p> : null}
+        {account ? (
+          <div className="table-wrap" style={{ marginBottom: 12 }}>
+            <table>
+              <thead>
+                <tr>
+                  <th>Unpaid bill</th>
+                  <th>Bill amount</th>
+                  <th>Paid before</th>
+                  <th>Still owed</th>
+                  <th>This payment</th>
+                  <th>Left after</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.rows.map((row) => (
+                  <tr key={row.monthKey}>
+                    <td>{row.monthKey}</td>
+                    <td>{formatLbp(row.amount)}</td>
+                    <td>{formatLbp(row.amount - row.remainingAmount)}</td>
+                    <td>{formatLbp(row.remainingAmount)}</td>
+                    <td>{row.pays > 0 ? formatLbp(row.pays) : "-"}</td>
+                    <td>{formatLbp(row.stillOwed)}</td>
+                  </tr>
+                ))}
+                {preview.rows.length > 0 ? (
+                  <tr>
+                    <td colSpan={3}>
+                      <strong>Total</strong>
+                    </td>
+                    <td>
+                      <strong>{formatLbp(totalOwed)}</strong>
+                    </td>
+                    <td>
+                      <strong>{totalPays > 0 ? formatLbp(totalPays) : "-"}</strong>
+                    </td>
+                    <td>
+                      <strong>{formatLbp(totalOwed - totalPays)}</strong>
+                    </td>
+                  </tr>
+                ) : (
+                  <tr>
+                    <td colSpan={6} className="muted">
+                      This customer owes nothing.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
+        {account && account.advance > 0 ? (
+          <p>Already kept for the next bill: {formatLbp(account.advance)}</p>
+        ) : null}
+        {account && preview.extra > 0 ? (
+          <p>
+            <strong>{formatLbp(preview.extra)} more than owed</strong>: it will be kept for the next bill.
+          </p>
+        ) : null}
         <label htmlFor="payment-receipt">
           Receipt image
           <input
+            key={receiptInputKey}
             id="payment-receipt"
             type="file"
             accept="image/*"
@@ -275,7 +410,8 @@ export default function EmployeePaymentsPage() {
         <table>
           <thead>
             <tr>
-              <th>Date</th>
+              <th>For</th>
+              <th>Received on</th>
               <th>Customer</th>
               <th>Region</th>
               <th>Amount</th>
@@ -286,7 +422,8 @@ export default function EmployeePaymentsPage() {
           <tbody>
             {filteredPayments.map((p) => (
               <tr key={p.id} className="clickable-row" onClick={() => openCustomerFromPayment(p.customerId)}>
-                <td>{p.date}</td>
+                <td>{p.isAdvance ? "Next bill (advance)" : p.date.slice(0, 7)}</td>
+                <td>{p.receivedOn || "-"}</td>
                 <td>{p.customerName}</td>
                 <td>{p.region}</td>
                 <td>{formatLbp(p.amount)}</td>
@@ -307,7 +444,7 @@ export default function EmployeePaymentsPage() {
             ))}
             {filteredPayments.length === 0 && (
               <tr>
-                <td colSpan={6} className="muted">
+                <td colSpan={7} className="muted">
                   No payments match current filters.
                 </td>
               </tr>

@@ -5,12 +5,12 @@ import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
 
 type CreatePaymentBody = {
+  /** Made by the form for each entry, so a retry cannot record the money twice. */
+  requestId: string;
   customerId: string;
-  customerNumber: string;
-  customerName: string;
-  regionCode: "mrah" | "printania";
-  monthKey: string;
   amount: number;
+  /** Day the money was received, "YYYY-MM-DD". */
+  receivedOn: string;
   receiptImageUrl?: string;
 };
 
@@ -34,7 +34,7 @@ export async function GET(request: Request) {
       let query = supabase
         .from("payments")
         .select(
-          "id, amount, payment_date, receipt_image_url, customers!inner(id, full_name, regions!inner(code))"
+          "id, amount, payment_date, received_on, is_advance, receipt_image_url, customers!inner(id, full_name, regions!inner(code))"
         )
         .order("payment_date", { ascending: false })
         .order("id");
@@ -82,6 +82,8 @@ export async function GET(request: Request) {
         region: (readRegion(customer?.regions)?.code as "mrah" | "printania" | undefined) ?? "mrah",
         amount: Number(row.amount),
         date: row.payment_date,
+        receivedOn: row.received_on ?? "",
+        isAdvance: Boolean(row.is_advance),
         receipt: row.receipt_image_url ?? "-"
       };
     });
@@ -98,32 +100,38 @@ export async function POST(request: Request) {
     if ("response" in auth) return auth.response;
 
     const body = (await request.json()) as CreatePaymentBody;
-    if (!body.customerId || !body.regionCode || !body.monthKey || !body.amount) {
+    const isUuid = (value: unknown) => typeof value === "string" && /^[0-9a-f-]{36}$/i.test(value);
+    if (!isUuid(body.customerId) || !isUuid(body.requestId)) {
       return NextResponse.json({ error: "Invalid payment payload." }, { status: 400 });
     }
     if (!Number.isFinite(body.amount) || body.amount <= 0) {
       return NextResponse.json({ error: "Payment amount must be greater than 0." }, { status: 400 });
+    }
+    // One day of margin: the station can already be on the next day while the server (UTC) is not.
+    const latest = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(body.receivedOn ?? "") || body.receivedOn > latest) {
+      return NextResponse.json({ error: "Enter the day the money was received." }, { status: 400 });
     }
     if (!body.receiptImageUrl) {
       return NextResponse.json({ error: "A receipt image is required." }, { status: 400 });
     }
 
     const supabase = createSupabaseAdminClient();
-    // record_payment() applies the amount to the bill for (customer, month) and
-    // rejects atomically if it exceeds that bill's remaining balance — see
-    // db/schema.sql / db/migrations/004_record_payment.sql.
-    const { error } = await supabase.rpc("record_payment", {
+    // Pays the oldest unpaid bills first and keeps any extra as an advance for the
+    // next bill -- see record_customer_payment() in db/schema.sql.
+    const { data, error } = await supabase.rpc("record_customer_payment", {
       p_customer_id: body.customerId,
-      p_month_key: body.monthKey,
       p_amount: body.amount,
+      p_received_on: body.receivedOn,
       p_method: "employee_manual",
       p_receipt_image_url: body.receiptImageUrl,
-      p_notes: `Manual employee payment for ${body.customerNumber}`,
-      p_actor_user_id: auth.actor.appUserId
+      p_notes: null,
+      p_actor_user_id: auth.actor.appUserId,
+      p_group_id: body.requestId
     });
     if (error) return NextResponse.json({ error: error.message }, { status: 400 });
 
-    return NextResponse.json({ ok: true });
+    return NextResponse.json({ ok: true, result: data });
   } catch (error) {
     return serverError(error);
   }
