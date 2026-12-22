@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
+import { fetchAll } from "../../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
 
@@ -24,24 +25,30 @@ export async function GET(request: Request) {
     if (regionError) return NextResponse.json({ error: regionError.message }, { status: 500 });
     if (!region) return NextResponse.json({ rows: [] });
 
-    const { data: customers, error: customersError } = await supabase
-      .from("customers")
-      .select(
-        "id, customer_number, full_name, billing_type_id, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter"
-      )
-      .eq("region_id", region.id)
-      .order("customer_number", { ascending: true });
+    const { data: customers, error: customersError } = await fetchAll((from, to) =>
+      supabase
+        .from("customers")
+        .select(
+          "id, customer_number, full_name, billing_type_id, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter"
+        )
+        .eq("region_id", region.id)
+        .order("customer_number", { ascending: true })
+        .range(from, to)
+    );
     if (customersError) return NextResponse.json({ error: customersError.message }, { status: 500 });
 
     const customerList = customers ?? [];
-    const customerIds = customerList.map((c) => c.id as string).filter(Boolean);
 
     const latestCounterByCustomerId = new Map<string, number>();
-    if (customerIds.length > 0) {
-      const { data: billsRows, error: billsError } = await supabase
-        .from("bills")
-        .select("customer_id, new_counter, month_key")
-        .in("customer_id", customerIds);
+    if (customerList.length > 0) {
+      const { data: billsRows, error: billsError } = await fetchAll((from, to) =>
+        supabase
+          .from("bills")
+          .select("customer_id, new_counter, month_key")
+          .eq("region_id", region.id)
+          .order("id")
+          .range(from, to)
+      );
       if (billsError) return NextResponse.json({ error: billsError.message }, { status: 500 });
       const byNewestFirst = [...(billsRows ?? [])].sort((a, b) =>
         String(b.month_key ?? "").localeCompare(String(a.month_key ?? ""))

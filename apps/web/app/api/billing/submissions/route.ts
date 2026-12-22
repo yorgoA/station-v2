@@ -157,13 +157,17 @@ export async function POST(request: Request) {
 
       const { data: existingCustomer, error: existingCustomerError } = await supabase
         .from("customers")
-        .select("id")
+        .select("id, is_free_customer")
         .eq("customer_number", row.customerNumber)
         .maybeSingle();
       if (existingCustomerError)
         return NextResponse.json({ error: existingCustomerError.message }, { status: 500 });
 
       let customerId = existingCustomer?.id as string | undefined;
+      // The customer profile decides who is free, not the submitted row: a free item is billed 0.
+      const isFreeCustomer = Boolean(
+        existingCustomer ? existingCustomer.is_free_customer : row.isFreeCustomer
+      );
       if (!customerId) {
         const { data: createdCustomer, error: createdCustomerError } = await supabase
           .from("customers")
@@ -172,7 +176,7 @@ export async function POST(request: Request) {
             full_name: row.customerName || row.customerNumber,
             region_id: region.id,
             billing_type_id: billingTypeByKey.get(row.billingType) ?? null,
-            is_free_customer: Boolean(row.isFreeCustomer),
+            is_free_customer: isFreeCustomer,
             status: "active"
           })
           .select("id")
@@ -231,7 +235,7 @@ export async function POST(request: Request) {
           consumption_kwh: consumptionKwh,
           calculated_amount: calculatedAmount,
           billing_type_id_snapshot: billingTypeByKey.get(row.billingType) ?? null,
-          is_free_customer_snapshot: Boolean(row.isFreeCustomer),
+          is_free_customer_snapshot: isFreeCustomer,
           counter_image_url: storedCounterImageUrl,
           proposed_fixed_monthly_amount: proposedFixedMonthlyAmount,
           proposed_fixed_monthly_note: proposedFixedMonthlyNote,

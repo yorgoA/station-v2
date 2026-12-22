@@ -13,7 +13,11 @@ import {
   writeBillingDraftRows
 } from "../../../lib/billing/draft-storage";
 import { ACTIVE_ENTRY_MONTH_KEY } from "../../../lib/constants/months";
-import { billingTypeNeedsMeterReading } from "../../../lib/billing/billing-types";
+import {
+  billingTypeNeedsMeterReading,
+  isFreeWithoutReading,
+  isReadingComplete
+} from "../../../lib/billing/billing-types";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
@@ -124,7 +128,8 @@ function BillingEntryContent() {
   const rowErrors = useMemo(() => {
     const result: Record<string, RowErrors> = {};
     for (const row of visibleRows) {
-      if (row.isFreeCustomer) {
+      // Free customers: the reading is optional, unless one was already submitted for this month.
+      if (isFreeWithoutReading(row) && submittedBaselineByRowId[row.id]?.newCounter === undefined) {
         continue;
       }
       const errors: RowErrors = {};
@@ -140,7 +145,7 @@ function BillingEntryContent() {
           errors.counterImageName = "Exactly one counter image is required.";
         }
       }
-      if (row.isMonitor && !row.obligatoryLinkedToCustomerNumber) {
+      if (row.isMonitor && !row.isFreeCustomer && !row.obligatoryLinkedToCustomerNumber) {
         errors.obligatoryLinkedToCustomerNumber =
           "Monitor customers must be linked to one obligatory customer.";
       }
@@ -161,19 +166,12 @@ function BillingEntryContent() {
       }
     }
     return result;
-  }, [visibleRows]);
+  }, [visibleRows, submittedBaselineByRowId]);
 
   const hasErrors = Object.keys(rowErrors).length > 0;
   const completedRows = visibleRows.filter((row) => {
-    if (row.isFreeCustomer) return true;
-    if (billingTypeNeedsMeterReading(row.billingType)) {
-      const countersOk =
-        row.newCounter !== undefined &&
-        row.newCounter >= row.previousCounter &&
-        Boolean(row.counterImageName);
-      if (!countersOk) return false;
-    }
-    if (row.isMonitor && !row.obligatoryLinkedToCustomerNumber) return false;
+    if (!isReadingComplete(row)) return false;
+    if (row.isMonitor && !row.isFreeCustomer && !row.obligatoryLinkedToCustomerNumber) return false;
     return true;
   }).length;
 
@@ -392,7 +390,6 @@ function BillingEntryContent() {
             customerNumber: draft.customerNumber,
             previousCounter: draft.previousCounter,
             billingType: draft.billingType,
-            isFreeCustomer: draft.isFreeCustomer,
             isMonitor: draft.isMonitor,
             obligatoryLinkedToCustomerNumber: draft.obligatoryLinkedToCustomerNumber,
             newCounter: draft.newCounter,
@@ -526,9 +523,9 @@ function BillingEntryContent() {
       setBanner("Cannot submit. Complete required counters and one image per row.");
       return;
     }
-    const rowsToSubmit = visibleRows.filter((row) => !row.isFreeCustomer);
+    const rowsToSubmit = visibleRows.filter((row) => !isFreeWithoutReading(row));
     if (rowsToSubmit.length === 0) {
-      setBanner("Nothing to submit — all in-scope rows are free customers.");
+      setBanner("Nothing to submit — no readings were entered.");
       return;
     }
     try {
@@ -683,7 +680,9 @@ function BillingEntryContent() {
                 const rowNeedsChange = rowWasChangesRequested && !rowIsApprovedByFix;
                 const rowLocked =
                   isChangesRequested && (rowFeedback?.state === "approved" || rowIsApprovedByFix);
-                const rowReadOnly = rowLocked || row.isFreeCustomer || !entryUnlockedForEdit;
+                const rowReadOnly = rowLocked || !entryUnlockedForEdit;
+                // For a free customer only the reading and its photo can be entered.
+                const profileReadOnly = rowReadOnly || row.isFreeCustomer;
                 const consumption =
                   needsMeterReading && row.newCounter !== undefined && row.newCounter >= row.previousCounter
                     ? row.newCounter - row.previousCounter
@@ -719,7 +718,7 @@ function BillingEntryContent() {
                       Customer name:{" "}
                       <input
                         value={row.customerName}
-                        disabled={rowReadOnly}
+                        disabled={profileReadOnly}
                         onChange={(e) => updateRow(row.id, { customerName: e.target.value })}
                       />
                     </label>
@@ -728,7 +727,7 @@ function BillingEntryContent() {
                       Customer number:{" "}
                       <input
                         value={row.customerNumber}
-                        disabled={rowReadOnly}
+                        disabled={profileReadOnly}
                         onChange={(e) => updateRow(row.id, { customerNumber: e.target.value })}
                       />
                     </label>
@@ -740,7 +739,7 @@ function BillingEntryContent() {
                           <input
                             type="number"
                             value={row.previousCounter}
-                            disabled={rowReadOnly}
+                            disabled={profileReadOnly}
                             onChange={(e) =>
                               updateRow(row.id, {
                                 previousCounter: Number(e.target.value || "0")
@@ -755,7 +754,7 @@ function BillingEntryContent() {
                       Billing type:{" "}
                       <select
                         value={row.billingType}
-                        disabled={rowReadOnly}
+                        disabled={profileReadOnly}
                         onChange={(e) =>
                           updateRow(row.id, { billingType: e.target.value as BillingEntryRow["billingType"] })
                         }
@@ -776,7 +775,7 @@ function BillingEntryContent() {
                       <input
                         type="checkbox"
                         checked={row.isMonitor}
-                        disabled={rowReadOnly}
+                        disabled={profileReadOnly}
                         onChange={(e) =>
                           updateRow(row.id, {
                             isMonitor: e.target.checked,
@@ -795,7 +794,7 @@ function BillingEntryContent() {
                           Linked obligatory customer:{" "}
                           <select
                             value={row.obligatoryLinkedToCustomerNumber ?? ""}
-                            disabled={rowReadOnly}
+                            disabled={profileReadOnly}
                             onChange={(e) =>
                               updateRow(row.id, {
                                 obligatoryLinkedToCustomerNumber: e.target.value || undefined
@@ -883,7 +882,7 @@ function BillingEntryContent() {
                           <button
                             type="button"
                             className="link-btn"
-                            disabled={rowReadOnly}
+                            disabled={profileReadOnly}
                             onClick={() => {
                               setProposingFixRows((prev) => ({ ...prev, [row.id]: true }));
                               updateRow(row.id, {
@@ -913,7 +912,7 @@ function BillingEntryContent() {
                               <input
                                 type="number"
                                 value={row.proposedFixedMonthlyAmount ?? ""}
-                                disabled={rowReadOnly}
+                                disabled={profileReadOnly}
                                 onChange={(e) =>
                                   updateRow(row.id, {
                                     proposedFixedMonthlyAmount:
@@ -928,7 +927,7 @@ function BillingEntryContent() {
                               <input
                                 type="text"
                                 value={row.proposedFixedMonthlyNote ?? ""}
-                                disabled={rowReadOnly}
+                                disabled={profileReadOnly}
                                 onChange={(e) =>
                                   updateRow(row.id, {
                                     proposedFixedMonthlyNote: e.target.value || undefined
@@ -940,7 +939,7 @@ function BillingEntryContent() {
                             <button
                               type="button"
                               className="link-btn"
-                              disabled={rowReadOnly}
+                              disabled={profileReadOnly}
                               onClick={() => {
                                 setProposingFixRows((prev) => ({ ...prev, [row.id]: false }));
                                 updateRow(row.id, {
@@ -967,8 +966,9 @@ function BillingEntryContent() {
                     )}
                     {row.isFreeCustomer && (
                       <p className="muted">
-                        Free customer — excluded from meter entry. Managers change free status on the customer
-                        profile (Manager → Customers).
+                        {needsMeterReading
+                          ? "Free customer — the reading is optional and only follows the consumption. The bill is always 0."
+                          : "Free customer — nothing to enter. The bill is always 0."}
                       </p>
                     )}
                     {rowFeedback?.note && (

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
+import { fetchAll } from "../../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
 import { formatLbp } from "../../../../lib/format";
@@ -25,21 +26,33 @@ export async function GET(request: Request) {
     const region = normalizeRegion(searchParams.get("region"));
     const supabase = createSupabaseAdminClient();
 
-    const billsQuery = supabase
-      .from("bills")
-      .select(
-        "id, customer_id, month_key, amount, remaining_amount, paid_amount, consumption_kwh, customers!inner(full_name, is_free_customer, billing_type_id, regions!inner(code))"
-      );
-    const paymentsQuery = supabase
-      .from("payments")
-      .select(
-        "id, amount, payment_date, method, receipt_image_url, customers!inner(full_name, regions!inner(code))"
-      );
-    const customersQuery = supabase
-      .from("customers")
-      .select(
-        "id, customer_number, full_name, is_free_customer, monitor_id, fixed_monthly_amount, regions!inner(code), billing_types(key)"
-      );
+    const billsQuery = fetchAll((from, to) =>
+      supabase
+        .from("bills")
+        .select(
+          "id, customer_id, month_key, amount, remaining_amount, paid_amount, consumption_kwh, customers!inner(full_name, is_free_customer, billing_type_id, regions!inner(code))"
+        )
+        .order("id")
+        .range(from, to)
+    );
+    const paymentsQuery = fetchAll((from, to) =>
+      supabase
+        .from("payments")
+        .select(
+          "id, amount, payment_date, method, receipt_image_url, customers!inner(full_name, regions!inner(code))"
+        )
+        .order("id")
+        .range(from, to)
+    );
+    const customersQuery = fetchAll((from, to) =>
+      supabase
+        .from("customers")
+        .select(
+          "id, customer_number, full_name, is_free_customer, monitor_id, fixed_monthly_amount, regions!inner(code), billing_types(key)"
+        )
+        .order("id")
+        .range(from, to)
+    );
 
     const [
       { data: bills, error: billsError },
