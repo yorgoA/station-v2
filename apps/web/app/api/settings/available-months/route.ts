@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
+import { fetchAll } from "../../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
 import { activeEntryMonthKey, monthKeyFromDate } from "../../../../lib/constants/months";
@@ -21,7 +22,7 @@ export async function GET() {
     const supabase = createSupabaseAdminClient();
     const [batchesRes, billsRes] = await Promise.all([
       supabase.from("billing_batches").select("month_key"),
-      supabase.from("bills").select("month_key")
+      fetchAll((from, to) => supabase.from("bills").select("month_key").order("id").range(from, to))
     ]);
     if (batchesRes.error) return NextResponse.json({ error: batchesRes.error.message }, { status: 500 });
     if (billsRes.error) return NextResponse.json({ error: billsRes.error.message }, { status: 500 });

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { serverError } from "../../../lib/api/server-error";
+import { fetchAll } from "../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
 
@@ -93,22 +94,28 @@ export async function GET(request: Request) {
     const statusFilter = searchParams.get("status");
     const supabase = createSupabaseAdminClient();
 
-    const { data: customers, error: customersError } = await supabase
-      .from("customers")
-      .select(
-        "id, customer_number, full_name, phone, box_number, building, status, is_free_customer, monitor_id, notes, starting_counter, fixed_monthly_amount, regions!inner(code), billing_types(key)"
-      )
-      .order("full_name", { ascending: true });
+    const { data: customers, error: customersError } = await fetchAll((from, to) =>
+      supabase
+        .from("customers")
+        .select(
+          "id, customer_number, full_name, phone, box_number, building, status, is_free_customer, monitor_id, notes, starting_counter, fixed_monthly_amount, regions!inner(code), billing_types(key)"
+        )
+        .order("full_name", { ascending: true })
+        .order("id")
+        .range(from, to)
+    );
     if (customersError) return NextResponse.json({ error: customersError.message }, { status: 500 });
 
-    const customerIds = (customers ?? []).map((row) => String((row as Record<string, unknown>).id ?? ""));
-    const { data: monthBills, error: billsError } = customerIds.length
-      ? await supabase
-          .from("bills")
-          .select("customer_id, remaining_amount, consumption_kwh, amount")
-          .eq("month_key", monthKey)
-          .in("customer_id", customerIds)
-      : { data: [], error: null };
+    // No customer_id filter below: every customer is loaded anyway, and hundreds
+    // of ids in one URL is too long for the API.
+    const { data: monthBills, error: billsError } = await fetchAll((from, to) =>
+      supabase
+        .from("bills")
+        .select("customer_id, remaining_amount, consumption_kwh, amount")
+        .eq("month_key", monthKey)
+        .order("id")
+        .range(from, to)
+    );
     if (billsError) return NextResponse.json({ error: billsError.message }, { status: 500 });
 
     const billByCustomerId = new Map<
@@ -123,13 +130,14 @@ export async function GET(request: Request) {
       });
     }
 
-    const { data: unpaidBillsRaw, error: unpaidBillsError } = customerIds.length
-      ? await supabase
-          .from("bills")
-          .select("customer_id, month_key, remaining_amount")
-          .in("customer_id", customerIds)
-          .gt("remaining_amount", 0)
-      : { data: [], error: null };
+    const { data: unpaidBillsRaw, error: unpaidBillsError } = await fetchAll((from, to) =>
+      supabase
+        .from("bills")
+        .select("customer_id, month_key, remaining_amount")
+        .gt("remaining_amount", 0)
+        .order("id")
+        .range(from, to)
+    );
     if (unpaidBillsError) return NextResponse.json({ error: unpaidBillsError.message }, { status: 500 });
 
     const unpaidBills = (unpaidBillsRaw ?? []).map((bill) => ({
@@ -138,13 +146,14 @@ export async function GET(request: Request) {
       remainingAmount: Number((bill as Record<string, unknown>).remaining_amount ?? 0)
     }));
 
-    const { data: monthBatchItems, error: monthBatchItemsError } = customerIds.length
-      ? await supabase
-          .from("billing_batch_items")
-          .select("customer_id, consumption_kwh, calculated_amount, billing_batches!inner(month_key)")
-          .in("customer_id", customerIds)
-          .eq("billing_batches.month_key", monthKey)
-      : { data: [], error: null };
+    const { data: monthBatchItems, error: monthBatchItemsError } = await fetchAll((from, to) =>
+      supabase
+        .from("billing_batch_items")
+        .select("customer_id, consumption_kwh, calculated_amount, billing_batches!inner(month_key)")
+        .eq("billing_batches.month_key", monthKey)
+        .order("id")
+        .range(from, to)
+    );
     if (monthBatchItemsError) {
       return NextResponse.json({ error: monthBatchItemsError.message }, { status: 500 });
     }
