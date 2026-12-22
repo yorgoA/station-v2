@@ -3,7 +3,7 @@
 //   node scripts/import-v1.mjs [dataDir] [outDir]     (default: scripts/v1-data for both)
 //
 // Reads customers.json, bills.json, payments.json ({ values: [[...]] }, header row first,
-// as returned by the Sheets API) and config.json (prices). Writes import.sql and report.json.
+// as returned by the Sheets API) and config.json (prices; ampereTiers adds subscription prices V2 lacks). Writes import.sql and report.json.
 // It never connects to V1 or to any database: applying import.sql is a separate, manual step.
 // The files hold real customer data, so scripts/v1-data/ is git-ignored.
 //
@@ -19,6 +19,11 @@
 //                  customer's corrected months are never lowered in total, and no balance owed may change.
 //                  With "paid" (someone confirmed what was collected) the rest of the bill becomes owed.
 //   movePayments   a payment recorded on the wrong month: { paymentId, toBillId }
+//   dropPayments   a payment typed twice or never received (someone confirmed it): { paymentId, expectedAmount }
+//   payments       a payment typed with a wrong amount: { paymentId, expectedAmount, amount }. The bill must
+//                  stay fully paid, so this never changes what is owed.
+//   paidElsewhere  a bill V1 still shows as owed but another system shows as fully paid: { customerId, month,
+//                  amount, source }. Applied only if the bill amounts agree; a bill V1 shows as paid is left alone.
 //   customers      { id, set } changes a customer's card; { id, add } is a customer V1 does not have
 //   addBills       bills V1 does not have, unpaid
 //   dropBills      bills that should not exist; only when nothing was paid on them
@@ -60,6 +65,9 @@ const correctionsFile = join(dataDir, "corrections.json");
 const corrections = {
   bills: [],
   movePayments: [],
+  dropPayments: [],
+  payments: [],
+  paidElsewhere: [],
   dropCustomers: [],
   customers: [],
   addBills: [],
@@ -142,7 +150,7 @@ const allPayments = load("payments").map((r) => ({
   method: r[6],
   note: r[7]?.trim()
 }));
-const payments = allPayments.filter((p) => !dropped.has(p.customerId));
+let payments = allPayments.filter((p) => !dropped.has(p.customerId));
 
 const report = {
   duplicateBills: [],
@@ -156,13 +164,16 @@ const report = {
   correctionsNotApplied: [],
   owedChanged: [],
   paymentsMoved: [],
+  paymentsDropped: [],
+  paymentsCorrected: [],
+  paidElsewhere: [],
   billsAdded: [],
   billsDropped: [],
   droppedCustomers: allCustomers.filter((c) => dropped.has(c.id)).map((c) => c.name),
   monitorBillsZeroed: { count: 0, amount: 0 }
 };
 const customerById = new Map(customers.map((c) => [c.id, c]));
-const label = (id) => customerById.get(id).name;
+const label = (id) => customerById.get(id)?.name ?? id;
 
 // ---- monitors -------------------------------------------------------------
 const monitors = [];
@@ -216,6 +227,33 @@ for (const { paymentId, toBillId } of corrections.movePayments) {
   to.paid = p.amount;
   to.remaining = 0;
   report.paymentsMoved.push(info);
+}
+for (const { paymentId, expectedAmount } of corrections.dropPayments) {
+  const p = payments.find((x) => x.id === paymentId);
+  const b = p && billById.get(p.billId);
+  const info = { customer: b && label(b.customerId), month: b?.month, amount: p?.amount };
+  if (!b || p.amount !== expectedAmount || b.paid < p.amount) {
+    report.correctionsNotApplied.push({ ...info, reason: "payment to leave out is not as expected in V1" });
+    continue;
+  }
+  payments = payments.filter((x) => x !== p);
+  b.paid = r2(b.paid - p.amount);
+  b.remaining = Math.max(0, r2(b.due - b.paid));
+  report.paymentsDropped.push(info);
+}
+for (const { paymentId, expectedAmount, amount } of corrections.payments) {
+  const p = payments.find((x) => x.id === paymentId);
+  const b = p && billById.get(p.billId);
+  const info = { customer: b && label(b.customerId), month: b?.month, from: p?.amount, to: amount };
+  const paid = b && r2(b.paid - p.amount + amount);
+  if (!b || p.amount !== expectedAmount || b.remaining > 0 || paid < b.due) {
+    report.correctionsNotApplied.push({ ...info, reason: "payment to correct is not as expected in V1" });
+    continue;
+  }
+  p.note = [p.note, `Corrected at import, V1 had ${p.amount}`].filter(Boolean).join(" | ");
+  p.amount = amount;
+  b.paid = paid;
+  report.paymentsCorrected.push(info);
 }
 const paymentsByBill = byKey(payments, (p) => p.billId);
 
@@ -300,6 +338,7 @@ const skippedPayments = new Set();
 const billTarget = new Map(); // V1 bill id -> imported bill
 const outBills = [];
 const firstCounter = new Map();
+const paidElsewhere = new Map(corrections.paidElsewhere.map((x) => [`${x.customerId} ${x.month}`, x]));
 
 for (const [customerId, list] of byKey(bills, (b) => b.customerId)) {
   const c = customerById.get(customerId);
@@ -375,7 +414,29 @@ for (const [customerId, list] of byKey(bills, (b) => b.customerId)) {
         paid: b.paid,
         extra: r2(b.paid - b.due)
       });
-    const remaining = c.isMonitor ? 0 : r2(Math.min(amount, owed.get(b.id)));
+    let remaining = c.isMonitor ? 0 : r2(Math.min(amount, owed.get(b.id)));
+    const settled = paidElsewhere.get(`${customerId} ${b.month}`);
+    paidElsewhere.delete(`${customerId} ${b.month}`);
+    if (settled && remaining > 0) {
+      const info = { customer: c.name, month: b.month, amount: remaining };
+      if (Math.abs(settled.amount - amount) > 1000)
+        report.correctionsNotApplied.push({
+          ...info,
+          reason: `paid in ${settled.source}, but the bill there is ${settled.amount}`
+        });
+      else {
+        payments.push({
+          id: `elsewhere:${b.id}`,
+          billId: b.id,
+          customerId,
+          date: "an unknown date",
+          amount: remaining,
+          note: `Paid according to ${settled.source}`
+        });
+        report.paidElsewhere.push(info);
+        remaining = 0;
+      }
+    }
     const metered = ["BOTH", "KWH_ONLY"].includes(b.type);
     const ampere = ["BOTH", "AMPERE_ONLY"].includes(b.type);
     outBills.push(
@@ -386,6 +447,13 @@ for (const [customerId, list] of byKey(bills, (b) => b.customerId)) {
     );
   }
 }
+
+for (const x of paidElsewhere.values())
+  report.correctionsNotApplied.push({
+    customer: label(x.customerId),
+    month: x.month,
+    reason: `paid in ${x.source}, but there is no such bill`
+  });
 
 // ---- customers ------------------------------------------------------------
 const typeKey = {
@@ -508,6 +576,15 @@ ${insert(
     .map(([m, p]) => `(${q(m)},${p},${config.usdRate})`),
   "on conflict (month_key) do update set kwh_price = excluded.kwh_price, usd_rate = excluded.usd_rate"
 )}
+${
+  Object.keys(config.ampereTiers ?? {}).length
+    ? insert(
+        "insert into ampere_price_tiers (amp, price) values",
+        Object.entries(config.ampereTiers).map(([amp, price]) => `(${Number(amp)},${num(price)})`),
+        "on conflict (amp) do update set price = excluded.price"
+      )
+    : ""
+}
 ${insert(
   `insert into bills (id, customer_id, month_key, region_id, previous_counter, new_counter, consumption_kwh,
   amount, paid_amount, remaining_amount, status, ampere_price_snapshot, kwh_price_snapshot, subtotal_amount, discount_amount)
