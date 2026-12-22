@@ -1,136 +1,210 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "../../_components/app-shell";
 import { managerNavItems } from "../../_components/role-nav";
-import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
-import { formatNumber } from "../../../lib/format";
+import { formatNumber, percentOf } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { STATION_TIME_ZONE } from "../../../lib/today/station-day";
+import type { ManagerAlert, ManagerMonthSummary } from "../../../lib/types/manager-month";
+import { GeneratorEntry } from "./generator-entry";
+
+/**
+ * The manager home: the chosen month at a glance. Four money numbers, four
+ * energy numbers and a short list of what needs attention. Monitor meters are
+ * shown in their own block and never added to a customer total. The numbers
+ * come from /api/manager/month, which reads them with the same code as /today.
+ */
+
+type MonitorRow = { id: string; fullName: string; monitorKwh: number; monitorOverBudget: boolean };
+
+/** "2026-11" -> "November 2026". A month key is a plain calendar month, so it is formatted as UTC. */
+function monthLabel(monthKey: string): string {
+  const [year, month] = monthKey.split("-").map(Number);
+  if (!year || !month) return monthKey;
+  return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
+    new Date(Date.UTC(year, month - 1, 1))
+  );
+}
+
+function plural(count: number, one: string, many: string): string {
+  return `${formatNumber(count)} ${count === 1 ? one : many}`;
+}
+
+function Tile({
+  label,
+  value,
+  unit,
+  sub,
+  tone
+}: {
+  label: string;
+  /** Null when there is nothing to show yet. */
+  value: string | null;
+  unit?: string;
+  sub?: ReactNode;
+  tone: "money" | "energy";
+}) {
+  return (
+    <div className={`card glance-tile is-${tone}${value === null ? " is-empty" : ""}`}>
+      <p className="glance-tile-label">{label}</p>
+      <p className="glance-tile-value">
+        {value ?? "—"}
+        {value !== null && unit ? <span className="glance-unit">{unit}</span> : null}
+      </p>
+      {sub ? <p className="glance-tile-sub">{sub}</p> : null}
+    </div>
+  );
+}
+
+/** Where the manager goes to deal with an alert, when there is somewhere to go. */
+function alertAction(alert: ManagerAlert): { href: string; label: string } | null {
+  switch (alert.kind) {
+    case "approval-waiting":
+      return { href: "/manager/approvals", label: "Open approvals" };
+    case "price-missing":
+      return { href: "/manager/settings/pricing", label: "Set the price" };
+    case "rate-missing":
+    case "large-bills-unchecked":
+      return { href: "/manager/settings/pricing", label: "Set the rate" };
+    case "generator-missing":
+      return { href: "#glance-generator", label: "Enter it" };
+    case "monitor-high":
+      return { href: "/manager/monitors", label: "Open monitors" };
+    default:
+      return null;
+  }
+}
 
 export default function ManagerDashboardPage() {
-  const [showPendingDetails, setShowPendingDetails] = useState(false);
-  const [qrModificationTickets, setQrModificationTickets] = useState<Array<Record<string, unknown>>>([]);
-  const [monitorRows, setMonitorRows] = useState<
-    Array<{ id: string; fullName: string; monitorOverBudget: boolean }>
-  >([]);
-  const [approvalBatches, setApprovalBatches] = useState<
-    Array<{
-      id: string;
-      monthKey: string;
-      regionCode: string;
-      status: "pending_review" | "changes_requested" | "approved_posted";
-      submittedAt?: string;
-      managerNote?: string;
-    }>
-  >([]);
-  const [monthKey, setMonthKey] = useState(CURRENT_MONTH_KEY);
-  const months = useAvailableMonths();
-  const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
+  const availableMonths = useAvailableMonths();
+  /** Null until the first answer: the server then picks the newest month with bills. */
+  const [monthKey, setMonthKey] = useState<string | null>(null);
+  const [region, setRegion] = useState("all");
+  const [data, setData] = useState<ManagerMonthSummary | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  /** Undefined while loading, null when the list could not be read. */
+  const [monitorRows, setMonitorRows] = useState<MonitorRow[] | null | undefined>(undefined);
+  /** Only the answer to the latest request is shown. */
+  const requestRef = useRef(0);
+
+  const load = useCallback(async () => {
+    const request = ++requestRef.current;
+    setLoading(true);
+    try {
+      const params = new URLSearchParams();
+      if (monthKey) params.set("month", monthKey);
+      if (region !== "all") params.set("region", region);
+      const response = await fetch(`/api/manager/month?${params.toString()}`, { cache: "no-store" });
+      if (!response.ok) throw new Error(`Unexpected status ${response.status}`);
+      const summary = (await response.json()) as ManagerMonthSummary;
+      if (request !== requestRef.current) return;
+      setData(summary);
+      setLoadError(null);
+    } catch {
+      if (request !== requestRef.current) return;
+      setLoadError("The figures could not be loaded. Check the connection and try again.");
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  }, [monthKey, region]);
 
   useEffect(() => {
-    const params = new URLSearchParams();
-    params.set("month", monthKey);
-    if (regionFilter !== "all") params.set("region", regionFilter);
-    fetch(`/api/billing/batches?${params.toString()}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Failed to load approval queue metrics.");
-        const payload = (await response.json()) as {
-          batches: Array<{
-            id: string;
-            monthKey: string;
-            regionCode: string;
-            status: "pending_review" | "changes_requested" | "approved_posted";
-            submittedAt?: string;
-            managerNote?: string;
-          }>;
-        };
-        setApprovalBatches(payload.batches ?? []);
-      })
-      .catch(() => setApprovalBatches([]));
-  }, [monthKey, regionFilter]);
+    load();
+  }, [load]);
 
+  // Monitor meters come from the same list as the Monitors page, so both agree.
+  const shownMonthKey = data?.monthKey ?? null;
+  const shownRegion = data?.region ?? null;
+  const generatedAt = data?.generatedAt ?? null;
   useEffect(() => {
-    const params = new URLSearchParams();
-    params.set("month", monthKey);
-    if (regionFilter !== "all") params.set("region", regionFilter);
-    fetch(`/api/qr-collections/modifications?${params.toString()}`)
+    if (!shownMonthKey || !shownRegion) return;
+    let cancelled = false;
+    fetch(`/api/customers?month=${shownMonthKey}&region=${shownRegion}&view=monitors`)
       .then(async (response) => {
-        if (!response.ok) throw new Error("Failed to load manager QR modification alerts.");
-        const payload = (await response.json()) as { tickets: Array<Record<string, unknown>> };
-        setQrModificationTickets(payload.tickets ?? []);
+        if (!response.ok) throw new Error("Failed to load monitors.");
+        const payload = (await response.json()) as { customers?: MonitorRow[] };
+        if (!cancelled) setMonitorRows(payload.customers ?? []);
       })
-      .catch(() => setQrModificationTickets([]));
-  }, [monthKey, regionFilter]);
+      .catch(() => {
+        if (!cancelled) setMonitorRows(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [shownMonthKey, shownRegion, generatedAt]);
 
-  useEffect(() => {
-    const params = new URLSearchParams();
-    params.set("month", monthKey);
-    params.set("view", "monitors");
-    if (regionFilter !== "all") params.set("region", regionFilter);
-    fetch(`/api/customers?${params.toString()}`)
-      .then(async (response) => {
-        if (!response.ok) throw new Error("Failed to load monitor alerts.");
-        const payload = (await response.json()) as {
-          customers?: Array<{ id: string; fullName: string; monitorOverBudget: boolean }>;
-        };
-        setMonitorRows(payload.customers ?? []);
-      })
-      .catch(() => setMonitorRows([]));
-  }, [monthKey, regionFilter]);
+  const monthOptions = useMemo(() => {
+    const months = new Set(availableMonths);
+    if (data) months.add(data.monthKey);
+    return Array.from(months).sort().reverse();
+  }, [availableMonths, data]);
 
-  const pendingApprovalCount = useMemo(
-    () => approvalBatches.filter((batch) => batch.status === "pending_review").length,
-    [approvalBatches]
-  );
+  const monitors = useMemo(() => {
+    if (!monitorRows) return monitorRows;
+    const high = monitorRows.filter((row) => row.monitorOverBudget);
+    return {
+      count: monitorRows.length,
+      kwh: monitorRows.reduce((sum, row) => sum + (row.monitorKwh ?? 0), 0),
+      high
+    };
+  }, [monitorRows]);
 
-  const requestedChangesCount = useMemo(
-    () => approvalBatches.filter((batch) => batch.status === "changes_requested").length,
-    [approvalBatches]
-  );
+  const alerts = useMemo<ManagerAlert[]>(() => {
+    if (!data) return [];
+    if (!monitors || monitors.high.length === 0) return data.alerts;
+    const named = monitors.high.slice(0, 2).map((row) => row.fullName);
+    const others = monitors.high.length - named.length;
+    const monitorAlert: ManagerAlert = {
+      level: "warning",
+      kind: "monitor-high",
+      title: `${plural(monitors.high.length, "monitor meter reads", "monitor meters read")} more than the linked customers pay for`,
+      detail: `${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`
+    };
+    // Warnings first, as in the list the server sends.
+    const firstNote = data.alerts.findIndex((alert) => alert.level !== "warning");
+    const at = firstNote === -1 ? data.alerts.length : firstNote;
+    return [...data.alerts.slice(0, at), monitorAlert, ...data.alerts.slice(at)];
+  }, [data, monitors]);
 
-  const approvedCount = useMemo(
-    () => approvalBatches.filter((batch) => batch.status === "approved_posted").length,
-    [approvalBatches]
-  );
-
-  const filteredQrModificationTickets = useMemo(
-    () =>
-      qrModificationTickets.filter((ticket) => {
-        const ticketMonth = String(ticket.monthKey ?? "");
-        if (monthKey !== ticketMonth) return false;
-        if (regionFilter === "all") return true;
-        return String(ticket.region ?? "").toLowerCase() === regionFilter;
-      }),
-    [monthKey, qrModificationTickets, regionFilter]
-  );
-
-  const monitorExcessCount = useMemo(
-    () => monitorRows.filter((row) => row.monitorOverBudget).length,
-    [monitorRows]
-  );
-  const hasNotifications =
-    pendingApprovalCount > 0 || filteredQrModificationTickets.length > 0 || monitorExcessCount > 0;
+  const warningCount = alerts.filter((alert) => alert.level === "warning").length;
+  const label = data ? monthLabel(data.monthKey) : "";
+  const bills = data?.bills;
+  const energy = data?.energy;
+  const late = data?.lateLargeBills;
+  const hasBills = Boolean(bills && bills.billCount > 0);
+  const hasEnergy = Boolean(energy && (hasBills || energy.payingKwh > 0 || energy.freeKwh > 0));
+  const notBilledKwh =
+    energy && energy.generatorKwh !== null ? Math.max(0, energy.generatorKwh - energy.payingKwh) : null;
+  const updatedAt = data
+    ? new Intl.DateTimeFormat("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        timeZone: STATION_TIME_ZONE
+      }).format(new Date(data.generatedAt))
+    : null;
 
   return (
     <AppShell
       title="Manager Dashboard"
-      subtitle="Manager-only overview and approvals monitoring"
+      subtitle="The month at a glance"
       navItems={managerNavItems}
       appName="Station V2 - Manager"
     >
-      <div className="header-row card" style={{ marginBottom: 12 }}>
-        <div className="filters-grid filters-grid-pro" style={{ width: "100%" }}>
+      <div className="card glance-bar">
+        <div className="filters-grid filters-grid-pro">
           <label htmlFor="manager-dashboard-month">
             Month
             <select
               id="manager-dashboard-month"
-              value={monthKey}
-              onChange={(e) => setMonthKey(e.target.value)}
+              value={monthKey ?? data?.monthKey ?? ""}
+              onChange={(event) => setMonthKey(event.target.value)}
             >
-              {months.map((month) => (
+              {monthOptions.map((month) => (
                 <option key={month} value={month}>
-                  {month}
+                  {monthLabel(month)}
                 </option>
               ))}
             </select>
@@ -139,102 +213,289 @@ export default function ManagerDashboardPage() {
             Region
             <select
               id="manager-dashboard-region"
-              value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              value={region}
+              onChange={(event) => setRegion(event.target.value)}
             >
-              <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <option value="all">All regions</option>
+              {(data?.regions ?? []).map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.name}
+                </option>
+              ))}
             </select>
           </label>
         </div>
+        <div className="glance-bar-side">
+          {warningCount > 0 ? (
+            <a href="#glance-attention" className="notify-chip">
+              <span className="notify-dot" aria-hidden />
+              {warningCount} to check
+            </a>
+          ) : null}
+          <span className="muted" role="status">
+            {loading ? "Loading..." : updatedAt ? `Updated ${updatedAt}` : ""}
+          </span>
+          <button type="button" onClick={load} disabled={loading}>
+            Refresh
+          </button>
+          <Link href="/today" className="action-link-btn">
+            Today&apos;s cash
+          </Link>
+        </div>
       </div>
 
-      <div className="header-row card" style={{ marginBottom: 12 }}>
-        <button
-          type="button"
-          className="notify-chip"
-          title="Pending approval queue"
-          onClick={() => setShowPendingDetails((v) => !v)}
-        >
-          <span className="notify-dot" />
-          {pendingApprovalCount} pending approvals
-        </button>
-        <Link href="/manager/approvals" className="action-link-btn">
-          Open Approvals Queue
-        </Link>
-      </div>
+      {loadError ? (
+        <div className="card row-needs-change" role="alert">
+          {loadError}
+        </div>
+      ) : null}
 
-      {showPendingDetails && (
+      {data && bills && energy && late ? (
+        <div className={loading ? "glance-body is-loading" : "glance-body"}>
+          <section className="glance-section" aria-labelledby="glance-money">
+            <h3 id="glance-money" className="glance-heading">
+              Money <span>{label}</span>
+            </h3>
+            {hasBills ? null : <p className="muted glance-quiet">No bills are posted for {label} yet.</p>}
+            <div className="glance-grid">
+              <Tile
+                tone="money"
+                label="Billed"
+                value={hasBills ? formatNumber(bills.billed) : null}
+                unit="LBP"
+                sub={hasBills ? plural(bills.billCount, "bill", "bills") : undefined}
+              />
+              <Tile
+                tone="money"
+                label="Collected"
+                value={hasBills ? formatNumber(bills.collected) : null}
+                unit="LBP"
+                sub={
+                  hasBills
+                    ? `${percentOf(bills.collected, bills.billed)}% of the month · ${plural(bills.paidCount, "bill", "bills")} fully paid`
+                    : undefined
+                }
+              />
+              <Tile
+                tone="money"
+                label="Still unpaid"
+                value={hasBills ? formatNumber(bills.remaining) : null}
+                unit="LBP"
+                sub={
+                  !hasBills
+                    ? undefined
+                    : bills.billCount === bills.paidCount
+                      ? "Every bill is fully paid."
+                      : `${plural(bills.billCount - bills.paidCount, "bill", "bills")} not fully paid`
+                }
+              />
+              <Tile
+                tone="money"
+                label="Unpaid from earlier months"
+                value={formatNumber(bills.olderUnpaid.amount)}
+                unit="LBP"
+                sub={
+                  bills.olderUnpaid.customerCount === 0
+                    ? "No older bill is unpaid."
+                    : plural(bills.olderUnpaid.customerCount, "customer", "customers")
+                }
+              />
+            </div>
+          </section>
+
+          <section className="glance-section" aria-labelledby="glance-energy">
+            <h3 id="glance-energy" className="glance-heading">
+              Energy <span>{label}</span>
+            </h3>
+            <div className="glance-grid">
+              <Tile
+                tone="energy"
+                label="Generator produced"
+                value={
+                  energy.generatorKwh === null ? null : formatNumber(energy.generatorKwh, { maxDecimals: 1 })
+                }
+                unit="kWh"
+                sub={
+                  energy.generatorKwh !== null
+                    ? undefined
+                    : energy.generatorMissingFor.length > 0
+                      ? `Not entered for ${energy.generatorMissingFor.join(" and ")}`
+                      : "Not entered yet"
+                }
+              />
+              <Tile
+                tone="energy"
+                label="Billed to paying customers"
+                value={hasEnergy ? formatNumber(energy.payingKwh, { maxDecimals: 1 }) : null}
+                unit="kWh"
+              />
+              <Tile
+                tone="energy"
+                label="Given free"
+                value={hasEnergy ? formatNumber(energy.freeKwh, { maxDecimals: 1 }) : null}
+                unit="kWh"
+                sub={hasEnergy ? "Free customers. Monitor meters are not in it." : undefined}
+              />
+              <Tile
+                tone="energy"
+                label="Loss"
+                value={
+                  energy.lossPercent === null ? null : formatNumber(energy.lossPercent, { maxDecimals: 1 })
+                }
+                unit="%"
+                sub={
+                  energy.lossPercent === null
+                    ? "Shows once the generator kWh is saved"
+                    : `${formatNumber(notBilledKwh, { maxDecimals: 1 })} kWh produced and not billed`
+                }
+              />
+            </div>
+            <GeneratorEntry
+              monthKey={data.monthKey}
+              monthLabel={label}
+              readings={data.generator}
+              onSaved={load}
+            />
+          </section>
+
+          <section className="card glance-attention" aria-labelledby="glance-attention">
+            <h3 id="glance-attention" className="glance-card-title">
+              Needs attention
+            </h3>
+            {alerts.length === 0 ? (
+              <p className="muted glance-quiet">Nothing needs attention.</p>
+            ) : (
+              <ul className="glance-alerts">
+                {alerts.map((alert) => {
+                  const action = alertAction(alert);
+                  return (
+                    <li key={`${alert.kind}|${alert.title}`} className={`is-${alert.level}`}>
+                      <span className="glance-dot" aria-hidden />
+                      <div className="glance-alert-body">
+                        <p className="glance-alert-title">{alert.title}</p>
+                        {alert.detail ? <p className="muted">{alert.detail}</p> : null}
+                        {alert.kind === "large-bills" && late.customers.length > 0 ? (
+                          <details>
+                            <summary>
+                              See the {plural(late.customers.length, "customer", "customers")} ·{" "}
+                              {formatNumber(late.remaining)} LBP
+                            </summary>
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Customer</th>
+                                  <th>Region</th>
+                                  <th className="num">Still unpaid</th>
+                                  <th className="num">Late</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {late.customers.map((customer) => (
+                                  <tr key={customer.customerNumber}>
+                                    <td>
+                                      {customer.customerName}{" "}
+                                      <span className="muted">{customer.customerNumber}</span>
+                                    </td>
+                                    <td>{customer.regionName}</td>
+                                    <td className="num">{formatNumber(customer.remaining)} LBP</td>
+                                    <td className="num">{plural(customer.daysLate, "day", "days")}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </details>
+                        ) : null}
+                        {alert.kind === "collector-corrected" && data.correctedCollections.length > 0 ? (
+                          <details>
+                            <summary>See what was corrected</summary>
+                            <table>
+                              <thead>
+                                <tr>
+                                  <th>Customer</th>
+                                  <th>Bill month</th>
+                                  <th className="num">Amount kept</th>
+                                  <th>Reason</th>
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {data.correctedCollections.map((collection) => (
+                                  <tr key={collection.id}>
+                                    <td>
+                                      {collection.customerName || "-"}{" "}
+                                      <span className="muted">{collection.customerNumber}</span>
+                                    </td>
+                                    <td>{collection.monthKey ? monthLabel(collection.monthKey) : "-"}</td>
+                                    <td className="num">
+                                      {formatNumber(collection.collectedAmount, { maxDecimals: 2 })}{" "}
+                                      {collection.currency}
+                                    </td>
+                                    <td>{collection.reason || "-"}</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </details>
+                        ) : null}
+                      </div>
+                      {action ? (
+                        action.href.startsWith("#") ? (
+                          <a href={action.href} className="action-link-btn glance-alert-action">
+                            {action.label}
+                          </a>
+                        ) : (
+                          <Link href={action.href} className="action-link-btn glance-alert-action">
+                            {action.label}
+                          </Link>
+                        )
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
+
+          <section className="card glance-monitors" aria-labelledby="glance-monitors">
+            <div>
+              <h3 id="glance-monitors" className="glance-card-title">
+                Monitor meters <span>{label}</span>
+              </h3>
+              <p className="muted">Kept apart: their kWh is never added to the numbers above.</p>
+            </div>
+            {monitors === undefined ? (
+              <p className="muted">Loading...</p>
+            ) : monitors === null ? (
+              <p className="muted">Could not load the monitor meters.</p>
+            ) : monitors.count === 0 ? (
+              <p className="muted">No monitor meter here.</p>
+            ) : (
+              <dl>
+                <div>
+                  <dt>Meters</dt>
+                  <dd>{formatNumber(monitors.count)}</dd>
+                </div>
+                <div>
+                  <dt>Read on the monitors</dt>
+                  <dd>{formatNumber(monitors.kwh, { maxDecimals: 1 })} kWh</dd>
+                </div>
+                <div className={monitors.high.length > 0 ? "is-warning" : undefined}>
+                  <dt>Reading too high</dt>
+                  <dd>{formatNumber(monitors.high.length)}</dd>
+                </div>
+              </dl>
+            )}
+            <Link href="/manager/monitors" className="action-link-btn">
+              Open monitors
+            </Link>
+          </section>
+        </div>
+      ) : loadError ? null : (
         <div className="card">
-          <ul>
-            <li>{pendingApprovalCount} monthly billing batches pending review.</li>
-            <li>{requestedChangesCount} batches currently in changes-requested state.</li>
-            <li>{approvedCount} batches approved for posting in selected filter.</li>
-          </ul>
+          <p className="muted" role="status" style={{ margin: 0 }}>
+            Loading the month...
+          </p>
         </div>
       )}
-
-      {filteredQrModificationTickets.length > 0 && (
-        <div className="card row-needs-change">
-          <h3 style={{ marginTop: 0 }}>QR Modification Alerts</h3>
-          <p className="muted">Employee-edited collector tickets requiring manager visibility.</p>
-          <table>
-            <thead>
-              <tr>
-                <th>Customer</th>
-                <th>Month</th>
-                <th>Amount Change</th>
-                <th>Reason</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredQrModificationTickets.slice(0, 10).map((ticket) => (
-                <tr key={String(ticket.id)}>
-                  <td>{String(ticket.customerName ?? "-")}</td>
-                  <td>{String(ticket.monthKey ?? "-")}</td>
-                  <td>
-                    {ticket.collectedAmount != null ? formatNumber(Number(ticket.collectedAmount)) : "-"}{" "}
-                    {String(ticket.currency ?? "LBP")}
-                  </td>
-                  <td>{String(ticket.reason ?? "-")}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className={`card ${hasNotifications ? "row-needs-change" : ""}`}>
-        <h3 style={{ marginTop: 0 }}>Notifications</h3>
-        <ul>
-          {pendingApprovalCount > 0 && (
-            <li>
-              Pending approvals ({monthKey}): {pendingApprovalCount}
-            </li>
-          )}
-          {filteredQrModificationTickets.length > 0 && (
-            <li>QR modification alerts: {filteredQrModificationTickets.length}</li>
-          )}
-          {monitorExcessCount > 0 && (
-            <li>
-              Monitor excess (red match): {monitorExcessCount} account{monitorExcessCount === 1 ? "" : "s"}{" "}
-              read more on the monitor than their linked pricing accounts for —{" "}
-              <Link href="/manager/monitors">review on the Monitors page</Link>.
-            </li>
-          )}
-        </ul>
-      </div>
-
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Reports Shortcut</h3>
-        <p className="muted">
-          Money and kWh indicators are moved to Reports to keep dashboard focused on approvals and alerts.
-        </p>
-        <Link href="/manager/reports" className="action-link-btn">
-          Open Reports
-        </Link>
-      </div>
     </AppShell>
   );
 }

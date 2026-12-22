@@ -28,6 +28,11 @@ test.describe("unauthenticated", () => {
     const res = await request.get("/api/today");
     expect(res.status()).toBe(401);
   });
+
+  test("GET /api/manager/month is rejected without a session", async ({ request }) => {
+    const res = await request.get("/api/manager/month");
+    expect(res.status()).toBe(401);
+  });
 });
 
 test.describe("role boundaries", () => {
@@ -48,6 +53,20 @@ test.describe("role boundaries", () => {
   test("employee cannot read the manager-only report endpoint", async () => {
     const ctx = await contextFor("employee");
     const res = await ctx.get("/api/reports/manager?month=2026-08&region=all");
+    expect(res.status()).toBe(403);
+    await ctx.dispose();
+  });
+
+  test("employee cannot read the manager's month at a glance", async () => {
+    const ctx = await contextFor("employee");
+    const res = await ctx.get("/api/manager/month");
+    expect(res.status()).toBe(403);
+    await ctx.dispose();
+  });
+
+  test("employee cannot read the generator kWh (manager-only)", async () => {
+    const ctx = await contextFor("employee");
+    const res = await ctx.get("/api/reports/generator-readings?region=mrah");
     expect(res.status()).toBe(403);
     await ctx.dispose();
   });
@@ -112,6 +131,37 @@ test.describe("positive controls (should succeed)", () => {
     const body = await res.json();
     expect(typeof body.cash.todayTotal).toBe("number");
     expect(Array.isArray(body.alerts)).toBe(true);
+    await ctx.dispose();
+  });
+});
+
+test.describe("manager home and /today agree", () => {
+  // Read-only. "Billed" and the kWh do not move when a payment comes in between
+  // the two requests, so they are the figures compared.
+  test("the month at a glance shows the month and the figures of /today", async () => {
+    const ctx = await contextFor("manager");
+    const [monthRes, todayRes] = await Promise.all([ctx.get("/api/manager/month"), ctx.get("/api/today")]);
+    expect(monthRes.status()).toBe(200);
+    expect(todayRes.status()).toBe(200);
+    const month = await monthRes.json();
+    const today = await todayRes.json();
+    expect(Array.isArray(month.alerts)).toBe(true);
+    expect(Array.isArray(month.generator)).toBe(true);
+    if (today.bills.monthKey) {
+      expect(month.monthKey).toBe(today.bills.monthKey);
+      expect(month.bills.billed).toBe(today.bills.billed);
+      expect(month.bills.billCount).toBe(today.bills.billCount);
+      expect(month.energy.payingKwh).toBe(today.energy.payingKwh);
+      expect(month.energy.freeKwh).toBe(today.energy.freeKwh);
+    }
+    await ctx.dispose();
+  });
+
+  test("the generator kWh is read from the server, not from the browser", async () => {
+    const ctx = await contextFor("manager");
+    const res = await ctx.get("/api/reports/generator-readings?region=mrah");
+    expect(res.status()).toBe(200);
+    expect(Array.isArray((await res.json()).readings)).toBe(true);
     await ctx.dispose();
   });
 });

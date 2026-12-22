@@ -1629,3 +1629,329 @@ input::placeholder {
   background: var(--surface-2);
   color: var(--text);
 }
+
+/* ---------- Manager home: the month at a glance ------
+   Four money numbers, four energy numbers, a short list of what needs
+   attention. Monitor meters sit in their own block, apart from the totals. */
+
+.glance-bar {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+}
+
+.glance-bar .filters-grid {
+  grid-template-columns: repeat(2, minmax(150px, 220px));
+}
+
+.glance-bar-side {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 0.8125rem;
+}
+
+.glance-body {
+  transition: opacity 0.15s ease;
+}
+
+.glance-body.is-loading {
+  opacity: 0.55;
+}
+
+.glance-section {
+  margin: 20px 0;
+}
+
+.glance-heading,
+.glance-card-title {
+  margin: 0 0 10px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.glance-heading span,
+.glance-card-title span {
+  margin-left: 6px;
+  color: var(--text-subtle);
+  font-weight: 500;
+}
+
+.glance-quiet {
+  margin: 0 0 10px;
+}
+
+.glance-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.glance-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.glance-tile.is-money {
+  border-left: 3px solid var(--accent);
+}
+
+.glance-tile.is-energy {
+  border-left: 3px solid var(--success);
+}
+
+.glance-tile p {
+  margin: 0;
+}
+
+.glance-tile-label {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.glance-tile-value {
+  font-size: 1.5rem;
+  font-weight: 680;
+  letter-spacing: -0.015em;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.glance-tile.is-empty .glance-tile-value {
+  color: var(--text-subtle);
+}
+
+.glance-unit {
+  margin-left: 5px;
+  color: var(--text-subtle);
+  font-size: 0.55em;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+.glance-tile-sub {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.glance-attention h3 {
+  scroll-margin-top: 28px;
+}
+
+.glance-bar-side .notify-chip {
+  text-decoration: none;
+}
+
+.glance-alerts {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glance-alerts > li {
+  display: flex;
+  gap: 10px;
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+
+.glance-alerts > li:first-child {
+  padding-top: 2px;
+  border-top: none;
+}
+
+.glance-alerts > li:last-child {
+  padding-bottom: 2px;
+}
+
+.glance-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-top: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--text-subtle);
+}
+
+.glance-alerts .is-warning .glance-dot {
+  background: var(--warning);
+}
+
+.glance-alert-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.glance-alert-body p {
+  margin: 0;
+}
+
+.glance-alert-title {
+  font-weight: 600;
+}
+
+.glance-alert-body details {
+  margin-top: 6px;
+}
+
+.glance-alert-body summary {
+  width: fit-content;
+  color: var(--accent);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.glance-alert-body details table {
+  margin-top: 8px;
+}
+
+.glance-alert-action {
+  flex: none;
+  align-self: center;
+}
+
+.glance-generator {
+  margin: 12px 0 0;
+  scroll-margin-top: 12px;
+}
+
+.glance-generator h4 {
+  margin: 0 0 2px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.glance-generator > p {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.glance-generator ul {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.glance-generator li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.glance-generator li:last-child {
+  padding-bottom: 0;
+}
+
+.glance-generator-name {
+  flex: none;
+  width: 110px;
+  font-weight: 600;
+}
+
+.glance-generator-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.glance-generator-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.glance-generator-form input {
+  width: 170px;
+}
+
+.glance-generator-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+}
+
+.glance-generator-note.is-error {
+  color: var(--danger);
+}
+
+.glance-monitors {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+}
+
+.glance-monitors .glance-card-title {
+  margin-bottom: 2px;
+}
+
+.glance-monitors p {
+  margin: 0;
+  font-size: 0.8125rem;
+}
+
+.glance-monitors dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 28px;
+  margin: 0 auto 0 0;
+}
+
+.glance-monitors dt {
+  color: var(--text-muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.glance-monitors dd {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.glance-monitors .is-warning dd {
+  color: var(--warning);
+}
+
+@media (max-width: 1180px) {
+  .glance-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .glance-bar .filters-grid {
+    grid-template-columns: 1fr;
+    width: 100%;
+  }
+
+  /* On a phone the button goes under the text instead of squeezing it. */
+  .glance-alerts > li {
+    flex-wrap: wrap;
+  }
+
+  .glance-alert-body {
+    flex: 1 1 calc(100% - 18px);
+  }
+
+  .glance-alert-action {
+    margin-left: 18px;
+  }
+}
+
+@media (max-width: 480px) {
+  .glance-grid {
+    grid-template-columns: 1fr;
+  }
+}

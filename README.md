@@ -55,6 +55,8 @@ loss_percent = (generator_kwh - billed_kwh_to_paying_customers) / generator_kwh 
 ```
 This is computed both in SQL ([`db/verify_calculation_parity.sql`](db/verify_calculation_parity.sql)) against `generator_monthly_readings` vs. `bills`, and in the reports API ([`apps/web/app/api/reports/manager/route.ts`](apps/web/app/api/reports/manager/route.ts)) as `(totalKwhProduced - payingKwh) / totalKwhProduced`.
 
+The manager home (`/manager/dashboard`, "the month at a glance") and `/today` show this figure, and the month's money, from one place: [`apps/web/lib/today/month-figures.ts`](apps/web/lib/today/month-figures.ts). The generator kWh is typed on the manager home, once a month per region, and saved in `generator_monthly_readings`, so every device reads the same value. Monitor meters (customer numbers starting with `M-`) are shown in their own block and are never added to a customer total.
+
 > Note: `calculated_amount` on `billing_batch_items` is still just raw kWh consumption at *submission* time — that's expected, it's draft data. Real pricing only happens once, at the moment a manager approves a batch: `POST /api/billing/batches/[batchId]/approve` calls `approve_billing_batch()`, which prices every item, writes the real `bills` rows, snapshots the ampere/kWh prices used (`ampere_price_snapshot` / `kwh_price_snapshot` on both `billing_batch_items` and `bills`), and blocks (with a clear error) if that month's kWh tariff hasn't been set yet.
 
 ## Billing batch lifecycle & safety rules

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatNumber } from "../../lib/format";
+import { formatNumber, percentOf } from "../../lib/format";
 import { STATION_TIME_ZONE } from "../../lib/today/station-day";
 import type { TodayResponse } from "../../lib/types/today";
 
@@ -34,11 +34,6 @@ function monthLabel(monthKey: string, todayKey: string): string {
 
 function plural(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`;
-}
-
-function percentOf(part: number, whole: number): number {
-  if (whole <= 0) return 0;
-  return Math.max(0, Math.min(100, Math.round((part / whole) * 100)));
 }
 
 function Lbp({ value, className }: { value: number; className?: string }) {

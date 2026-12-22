@@ -21,14 +21,13 @@ import { managerNavItems } from "../../../_components/role-nav";
 import { ReportScopeFilters, ReportScopeLabel, useReportScope } from "../_components/report-scope-controls";
 import { CURRENT_MONTH_KEY, MONTH_OPTIONS } from "../../../../lib/constants/months";
 import { formatLbp, formatNumber } from "../../../../lib/format";
+import {
+  clearLegacyGeneratorKwh,
+  fetchGeneratorReadings,
+  readLegacyGeneratorKwh,
+  saveGeneratorKwh
+} from "../../../../lib/reports/generator-readings";
 
-type SavedLossInput = {
-  generatedKwh: number;
-  validated: boolean;
-  updatedAt: string;
-};
-
-const STORAGE_KEY = "station_v2_loss_mrah_manual_inputs";
 const MONEY_RATE_PER_KWH = 400;
 // Last 6 real months up to the current one, oldest first -- no future months (no bills exist yet).
 const TREND_MONTHS = MONTH_OPTIONS.filter((m) => m <= CURRENT_MONTH_KEY)
@@ -42,25 +41,21 @@ async function fetchAppCalculatedKwh(monthKey: string, region: "mrah" | "printan
   return Number(payload.kwhOverview?.totalKwhProduced ?? 0);
 }
 
-function parseStoredLossInputs(raw: string | null): Record<string, SavedLossInput> {
-  if (!raw) return {};
-  try {
-    const parsed = JSON.parse(raw) as Record<string, SavedLossInput>;
-    return parsed && typeof parsed === "object" ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
 function LossMrahReportContent() {
   const searchParams = useSearchParams();
   const { monthKey, setMonthKey, region, setRegion } = useReportScope({ searchParams });
   const [generatedKwh, setGeneratedKwh] = useState("");
   const [validated, setValidated] = useState(false);
-  const [isHydrated, setIsHydrated] = useState(false);
+  /** Generator kWh saved in the database for this region: month key -> kWh. */
+  const [readings, setReadings] = useState<Record<string, number>>({});
+  const [readingsLoaded, setReadingsLoaded] = useState(false);
+  /** True while the box shows a value this browser kept from before it was saved in the database. */
+  const [keptOnThisDevice, setKeptOnThisDevice] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [appCalculatedKwh, setAppCalculatedKwh] = useState(0);
   const [trendAppKwh, setTrendAppKwh] = useState<Record<string, number>>({});
-  const storageEntryKey = `${monthKey}|${region}`;
+  const regionCode = region === "printania" ? "printania" : "mrah";
 
   useEffect(() => {
     let cancelled = false;
@@ -89,33 +84,62 @@ function LossMrahReportContent() {
   }, [region]);
 
   useEffect(() => {
-    setIsHydrated(true);
-    const stored = parseStoredLossInputs(localStorage.getItem(STORAGE_KEY));
-    const savedEntry = stored[storageEntryKey];
-    if (!savedEntry) {
-      setGeneratedKwh("");
-      setValidated(false);
-      return;
-    }
-    setGeneratedKwh(String(savedEntry.generatedKwh));
-    setValidated(savedEntry.validated);
-  }, [storageEntryKey]);
-
-  useEffect(() => {
-    if (!isHydrated) return;
-    const stored = parseStoredLossInputs(localStorage.getItem(STORAGE_KEY));
-    if (generatedKwh.trim() === "") {
-      delete stored[storageEntryKey];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-      return;
-    }
-    stored[storageEntryKey] = {
-      generatedKwh: Number(generatedKwh),
-      validated,
-      updatedAt: new Date().toISOString()
+    let cancelled = false;
+    setReadingsLoaded(false);
+    fetchGeneratorReadings(regionCode)
+      .then((saved) => {
+        if (cancelled) return;
+        setReadings(saved);
+        setReadingsLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setReadings({});
+        setReadingsLoaded(true);
+        setSaveError("The saved generator kWh could not be loaded.");
+      });
+    return () => {
+      cancelled = true;
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(stored));
-  }, [generatedKwh, validated, isHydrated, storageEntryKey]);
+  }, [regionCode]);
+
+  // The box shows what is saved for the month. A value this browser kept from
+  // before is offered back, unsaved, until the manager validates it.
+  useEffect(() => {
+    if (!readingsLoaded) return;
+    const saved = readings[monthKey];
+    if (saved !== undefined) {
+      clearLegacyGeneratorKwh(regionCode, monthKey);
+      setGeneratedKwh(String(saved));
+      setValidated(true);
+      setKeptOnThisDevice(false);
+      return;
+    }
+    const kept = readLegacyGeneratorKwh(regionCode, monthKey);
+    setGeneratedKwh(kept === null ? "" : String(kept));
+    setKeptOnThisDevice(kept !== null);
+    setValidated(false);
+  }, [readingsLoaded, readings, monthKey, regionCode]);
+
+  /** Validate = save in the database, for every device. */
+  async function validate() {
+    const kwh = Number(generatedKwh);
+    if (!Number.isFinite(kwh) || kwh <= 0) {
+      setSaveError("Type the kWh the generator produced, above 0.");
+      return;
+    }
+    setSaving(true);
+    setSaveError(null);
+    try {
+      await saveGeneratorKwh(monthKey, regionCode, kwh);
+      clearLegacyGeneratorKwh(regionCode, monthKey);
+      setReadings((current) => ({ ...current, [monthKey]: kwh }));
+    } catch (cause) {
+      setSaveError(cause instanceof Error ? cause.message : "The generator kWh could not be saved.");
+    } finally {
+      setSaving(false);
+    }
+  }
 
   const { diff, lossPercent } = useMemo(() => {
     const generated = Number(generatedKwh || "0");
@@ -133,16 +157,14 @@ function LossMrahReportContent() {
   );
 
   const monthlyLossTrendData = useMemo(() => {
-    const stored = isHydrated ? parseStoredLossInputs(localStorage.getItem(STORAGE_KEY)) : {};
     return TREND_MONTHS.map((month) => {
-      const entry = stored[`${month}|${region}`];
-      const generated = entry?.generatedKwh ?? 0;
+      const generated = readings[month] ?? 0;
       const appKwh = trendAppKwh[month] ?? 0;
       const monthDiff = generated - appKwh;
       const monthLossPercent = generated > 0 ? Number(((monthDiff / generated) * 100).toFixed(2)) : 0;
       return { month, generated, appKwh, diffKwh: monthDiff, lossPercent: monthLossPercent };
     });
-  }, [isHydrated, region, trendAppKwh]);
+  }, [readings, trendAppKwh]);
 
   const hasInput = generatedKwh.trim() !== "";
   const reportedAmount = appCalculatedKwh * MONEY_RATE_PER_KWH;
@@ -187,11 +209,21 @@ function LossMrahReportContent() {
             type="number"
             value={generatedKwh}
             onChange={(e) => setGeneratedKwh(e.target.value)}
-            disabled={validated}
+            disabled={validated || saving}
           />
         </label>
-        {hasInput ? (
-          <p style={{ color: "var(--success)" }}>Monthly generator input received.</p>
+        {saveError ? (
+          <p style={{ color: "var(--danger)" }} role="alert">
+            {saveError}
+          </p>
+        ) : readings[monthKey] !== undefined && validated ? (
+          <p style={{ color: "var(--success)" }}>Monthly generator input saved, for every device.</p>
+        ) : keptOnThisDevice ? (
+          <p style={{ color: "var(--warning)" }}>
+            Typed earlier on this device and not saved yet. Check it, then press Validate.
+          </p>
+        ) : hasInput ? (
+          <p style={{ color: "var(--warning)" }}>Not saved yet: press Validate to save it.</p>
         ) : (
           <p style={{ color: "var(--warning)" }}>Reminder: monthly generator input is missing.</p>
         )}
@@ -199,17 +231,17 @@ function LossMrahReportContent() {
           <button
             type="button"
             className="success-btn"
-            onClick={() => setValidated(true)}
-            disabled={!hasInput || validated}
-            title={!hasInput ? "Enter generated kWh first" : "Validate and lock this value"}
+            onClick={validate}
+            disabled={!hasInput || validated || saving}
+            title={!hasInput ? "Enter generated kWh first" : "Save and lock this value"}
           >
-            {validated ? "Validated" : "Validate"}
+            {saving ? "Saving..." : validated ? "Validated" : "Validate"}
           </button>
           <button
             type="button"
             className={validated ? "warning-btn" : ""}
             onClick={() => setValidated(false)}
-            disabled={!hasInput}
+            disabled={!hasInput || saving}
           >
             Modify
           </button>

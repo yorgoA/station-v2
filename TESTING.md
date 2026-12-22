@@ -55,6 +55,9 @@ npm run report            # open the HTML report from the last run
 - `/api/today` is closed to signed-out visitors, employees and collectors and
   open to a manager; `/today` sends a signed-out visitor to the login page and
   an employee back to their dashboard
+- `/api/manager/month` (the manager home) is closed to signed-out visitors and
+  employees, and gives a manager the same month, billed amount and kWh as
+  `/api/today`; the generator kWh is read from the server
 
 **Not covered:** the owner role itself (there is no owner login in `e2e/.env`;
 check by hand that an owner lands on `/today` and is turned away from every

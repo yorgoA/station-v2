@@ -24,3 +24,9 @@ export function formatLbp(value: number | null | undefined): string {
 export function formatKwh(value: number | null | undefined): string {
   return `${formatNumber(value, { maxDecimals: 1 })} kWh`;
 }
+
+/** A share as a whole percentage between 0 and 100: percentOf(30, 120) -> 25. */
+export function percentOf(part: number, whole: number): number {
+  if (whole <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((part / whole) * 100)));
+}

@@ -1,43 +1,18 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ENTRY_UNLOCK_DAY } from "../constants/months";
 import { formatNumber } from "../format";
-import { fetchAll } from "../supabase/fetch-all";
-import type { TodayAlert, TodayBillsRegion, TodayLateBillCustomer, TodaySummary } from "../types/today";
+import type { TodayAlert, TodayLateBillCustomer, TodaySummary } from "../types/today";
+import { readMonthFigures } from "./month-figures";
+import { joined, money, num, readAll, unwrap, type Amount, type Joined, type RegionRow } from "./rows";
 import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from "./station-day";
 
 /**
  * Everything the /today page shows, read in one pass. Read-only: nothing here
  * writes, and no amount is recalculated -- money comes from the bills and
- * payments exactly as they were posted.
+ * payments exactly as they were posted. The figures of the month itself come
+ * from readMonthFigures(), which the manager home reads too.
  */
 
-type QueryPage<Row> = { data: Row[] | null; error: { message: string } | null };
-
-/** Every row of a list (see fetchAll); a failed read becomes an error naming what was being read. */
-async function readAll<Row>(
-  what: string,
-  page: (from: number, to: number) => PromiseLike<QueryPage<Row>>
-): Promise<Row[]> {
-  const { data, error } = await fetchAll(page);
-  if (error) throw new Error(`Today summary: reading ${what} failed: ${error.message}`);
-  return data ?? [];
-}
-
-function unwrap<Row>(what: string, result: QueryPage<Row>): Row[] {
-  if (result.error) throw new Error(`Today summary: reading ${what} failed: ${result.error.message}`);
-  return result.data ?? [];
-}
-
-/** A joined row arrives as an object, or as a one-item list, depending on the relation. */
-type Joined<T> = T | T[] | null;
-
-function joined<T>(node: Joined<T>): T | null {
-  return Array.isArray(node) ? (node[0] ?? null) : node;
-}
-
-type Amount = number | string | null;
-
-type RegionRow = { id: string; code: string; name: string };
 type PaymentRow = { amount: Amount; created_at: string; customers: Joined<{ region_id: string }> };
 type WaitingLogRow = { collected_amount: Amount; currency: string | null; scanned_at: string };
 type BatchRow = {
@@ -47,16 +22,6 @@ type BatchRow = {
   submitted_at: string | null;
   updated_at: string;
 };
-type BillRow = {
-  amount: Amount;
-  paid_amount: Amount;
-  remaining_amount: Amount;
-  consumption_kwh: Amount;
-  region_id: string;
-  customers: Joined<{ is_free_customer: boolean | null; customer_number: string | null }>;
-};
-type UnpaidBillRow = { customer_id: string; remaining_amount: Amount };
-type GeneratorRow = { region_id: string; generator_kwh: Amount };
 type TariffRow = { month_key: string; usd_rate: Amount };
 type LargeBillRow = {
   customer_id: string;
@@ -67,16 +32,6 @@ type LargeBillRow = {
   created_at: string;
   customers: Joined<{ customer_number: string | null; full_name: string | null }>;
 };
-
-function num(value: Amount): number {
-  const n = Number(value ?? 0);
-  return Number.isFinite(n) ? n : 0;
-}
-
-/** Sums of 2-decimal amounts pick up float dust (0.1 + 0.2); trim it once, at the end. */
-function money(value: number): number {
-  return Math.round(value * 100) / 100;
-}
 
 const MONTH_NAMES = [
   "January",
@@ -94,7 +49,7 @@ const MONTH_NAMES = [
 ];
 
 /** "2026-11" -> "November", with the year only when it is not the current one. */
-function monthName(monthKey: string, todayKey: string): string {
+export function monthName(monthKey: string, todayKey: string): string {
   const [year, month] = monthKey.split("-").map(Number);
   const name = MONTH_NAMES[month - 1] ?? monthKey;
   return String(year) === todayKey.slice(0, 4) ? name : `${name} ${year}`;
@@ -118,7 +73,7 @@ function daysAgo(days: number): string {
  * in lib/constants/months.ts, but on the station's calendar day instead of the
  * server's clock.
  */
-function entryMonthFor(todayKey: string): string {
+export function entryMonthFor(todayKey: string): string {
   const monthKey = todayKey.slice(0, 7);
   return Number(todayKey.slice(8, 10)) >= ENTRY_UNLOCK_DAY ? monthKey : addMonths(monthKey, -1);
 }
@@ -232,7 +187,7 @@ export async function buildTodaySummary(
     entryBatchesResult
   );
   if (correctedResult.error) {
-    throw new Error(`Today summary: reading corrected collections failed: ${correctedResult.error.message}`);
+    throw new Error(`Summary: reading corrected collections failed: ${correctedResult.error.message}`);
   }
   const correctedCount = correctedResult.count ?? 0;
 
@@ -251,36 +206,8 @@ export async function buildTodaySummary(
   const newestUsdRate = usdRateByMonth.get(ratedMonths[ratedMonths.length - 1] ?? "") ?? null;
   const lowestUsdRate = ratedMonths.length > 0 ? Math.min(...Array.from(usdRateByMonth.values())) : null;
 
-  const [monthBills, olderUnpaidBills, generatorResult, largeUnpaidBills] = await Promise.all([
-    billMonthKey
-      ? readAll<BillRow>("bills", (from, to) =>
-          supabase
-            .from("bills")
-            .select(
-              "id, amount, paid_amount, remaining_amount, consumption_kwh, region_id, customers!inner(is_free_customer, customer_number)"
-            )
-            .eq("month_key", billMonthKey)
-            .order("id")
-            .range(from, to)
-        )
-      : Promise.resolve([] as BillRow[]),
-    billMonthKey
-      ? readAll<UnpaidBillRow>("older unpaid bills", (from, to) =>
-          supabase
-            .from("bills")
-            .select("id, customer_id, remaining_amount")
-            .lt("month_key", billMonthKey)
-            .gt("remaining_amount", 0)
-            .order("id")
-            .range(from, to)
-        )
-      : Promise.resolve([] as UnpaidBillRow[]),
-    billMonthKey
-      ? supabase
-          .from("generator_monthly_readings")
-          .select("region_id, generator_kwh")
-          .eq("month_key", billMonthKey)
-      : Promise.resolve({ data: [], error: null }),
+  const [monthFigures, largeUnpaidBills] = await Promise.all([
+    readMonthFigures(supabase, billMonthKey, regions),
     // Unpaid bills that can be above the dollar threshold in at least one
     // month; each is then measured at its own month's rate below.
     lowestUsdRate !== null
@@ -297,7 +224,6 @@ export async function buildTodaySummary(
         )
       : Promise.resolve([] as LargeBillRow[])
   ]);
-  const generatorRows = unwrap<GeneratorRow>("generator readings", generatorResult);
 
   // ---- cash --------------------------------------------------------------
   const totalByDay = new Map<string, number>();
@@ -326,49 +252,6 @@ export async function buildTodaySummary(
     const dayKey = dayKeyInZone(new Date(log.scanned_at));
     if (!oldestWaitingDayKey || dayKey < oldestWaitingDayKey) oldestWaitingDayKey = dayKey;
   }
-
-  // ---- bills of the newest posted month -----------------------------------
-  const emptyRegionBills = (): Omit<TodayBillsRegion, "code" | "name"> => ({
-    billed: 0,
-    collected: 0,
-    remaining: 0,
-    billCount: 0,
-    paidCount: 0
-  });
-  const billsByRegion = new Map(regions.map((region) => [region.id, emptyRegionBills()]));
-  const kwhByRegion = new Map<string, { paying: number; free: number }>();
-  for (const bill of monthBills) {
-    const amount = num(bill.amount);
-    const remaining = num(bill.remaining_amount);
-    const totals = billsByRegion.get(bill.region_id) ?? emptyRegionBills();
-    totals.billed += amount;
-    totals.collected += num(bill.paid_amount);
-    totals.remaining += remaining;
-    if (amount > 0) {
-      totals.billCount += 1;
-      if (remaining <= 0) totals.paidCount += 1;
-    }
-    billsByRegion.set(bill.region_id, totals);
-
-    const kwh = kwhByRegion.get(bill.region_id) ?? { paying: 0, free: 0 };
-    const customer = joined(bill.customers);
-    if (!customer?.is_free_customer) kwh.paying += num(bill.consumption_kwh);
-    // A monitor meter ("M-") is never charged, but it is not a free customer:
-    // it measures a line whose energy is already on its customers' own meters.
-    else if (!String(customer.customer_number ?? "").startsWith("M-")) kwh.free += num(bill.consumption_kwh);
-    kwhByRegion.set(bill.region_id, kwh);
-  }
-  const billRegions: TodayBillsRegion[] = Array.from(billsByRegion, ([regionId, totals]) => ({
-    code: regionById.get(regionId)?.code ?? "",
-    name: regionName(regionId),
-    billed: money(totals.billed),
-    collected: money(totals.collected),
-    remaining: money(totals.remaining),
-    billCount: totals.billCount,
-    paidCount: totals.paidCount
-  }));
-  const sumRegions = (pick: (region: TodayBillsRegion) => number) =>
-    billRegions.reduce((sum, region) => sum + pick(region), 0);
 
   // ---- large bills still unpaid after their due day ------------------------
   type LateEntry = Omit<TodayLateBillCustomer, "daysLate"> & { firstDueDayKey: string };
@@ -410,22 +293,6 @@ export async function buildTodaySummary(
   // With bills but no dollar rate anywhere, no bill can be measured.
   const largeBillsChecked = lowestUsdRate !== null || billMonthKey === null;
 
-  // ---- energy of the same month -------------------------------------------
-  const generatorByRegion = new Map(generatorRows.map((row) => [row.region_id, num(row.generator_kwh)]));
-  const regionsWithKwh = Array.from(kwhByRegion.keys());
-  const generatorMissingFor = regionsWithKwh.filter((id) => !generatorByRegion.has(id)).map(regionName);
-  const payingKwh = regionsWithKwh.reduce((sum, id) => sum + (kwhByRegion.get(id)?.paying ?? 0), 0);
-  const freeKwh = regionsWithKwh.reduce((sum, id) => sum + (kwhByRegion.get(id)?.free ?? 0), 0);
-  const generatorKwh =
-    regionsWithKwh.length > 0 && generatorMissingFor.length === 0
-      ? regionsWithKwh.reduce((sum, id) => sum + (generatorByRegion.get(id) ?? 0), 0)
-      : null;
-  // README: loss % = (generator kWh - kWh billed to paying customers) / generator kWh.
-  const lossPercent =
-    generatorKwh !== null && generatorKwh > 0
-      ? Math.round(((generatorKwh - payingKwh) / generatorKwh) * 1000) / 10
-      : null;
-
   // ---- what needs attention ------------------------------------------------
   const warnings: TodayAlert[] = [];
   const notes: TodayAlert[] = [];
@@ -437,12 +304,14 @@ export async function buildTodaySummary(
     const others = lateCustomers.length - named.length;
     warnings.push({
       level: "warning",
+      kind: "large-bills",
       title: `${lateCustomers.length} ${lateCustomers.length === 1 ? "customer has" : "customers have"} a bill above ${formatNumber(LARGE_BILL_USD)} USD still unpaid`,
       detail: `${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`
     });
   } else if (!largeBillsChecked) {
     notes.push({
       level: "info",
+      kind: "large-bills-unchecked",
       title: `Bills above ${formatNumber(LARGE_BILL_USD)} USD cannot be checked`,
       detail: "No dollar rate is saved yet. It is entered with the month's kWh price."
     });
@@ -452,6 +321,7 @@ export async function buildTodaySummary(
     const waited = batch.submitted_at ? daysBetween(dayKeyInZone(new Date(batch.submitted_at)), todayKey) : 0;
     (waited >= APPROVAL_WAIT_WARNING_DAYS ? warnings : notes).push({
       level: waited >= APPROVAL_WAIT_WARNING_DAYS ? "warning" : "info",
+      kind: "approval-waiting",
       title: `${regionName(batch.region_id)}: ${monthName(batch.month_key, todayKey)} readings are waiting for approval`,
       detail: batch.submitted_at ? `Sent ${daysAgo(waited)}.` : undefined
     });
@@ -460,6 +330,7 @@ export async function buildTodaySummary(
     if (pricedMonths.has(monthKey)) continue;
     warnings.push({
       level: "warning",
+      kind: "price-missing",
       title: `The kWh price for ${monthName(monthKey, todayKey)} is not set`,
       detail: "Bills cannot be posted until it is entered."
     });
@@ -467,6 +338,7 @@ export async function buildTodaySummary(
   for (const batch of openBatches.filter((b) => b.status === "changes_requested").sort(byMonthThenRegion)) {
     notes.push({
       level: "info",
+      kind: "sent-back",
       title: `${regionName(batch.region_id)}: ${monthName(batch.month_key, todayKey)} readings were sent back for correction`,
       detail: `Sent back ${daysAgo(daysBetween(dayKeyInZone(new Date(batch.updated_at)), todayKey))}.`
     });
@@ -484,6 +356,7 @@ export async function buildTodaySummary(
       if (!regionsWithCustomers.has(region.id) || sentRegions.has(region.id)) continue;
       (entryDaysLeft <= 2 ? warnings : notes).push({
         level: entryDaysLeft <= 2 ? "warning" : "info",
+        kind: "readings-not-sent",
         title: `${region.name}: ${monthName(entryMonthKey, todayKey)} readings are not sent yet`,
         detail:
           entryDaysLeft === 0
@@ -496,6 +369,7 @@ export async function buildTodaySummary(
   if (oldestWaitingDayKey && daysBetween(oldestWaitingDayKey, todayKey) >= COLLECTION_WAIT_ALERT_DAYS) {
     warnings.push({
       level: "warning",
+      kind: "collector-waiting",
       title: `Collector money has been waiting for confirmation since ${shortDay(oldestWaitingDayKey)}`,
       detail: `${waitingLogs.length} ${waitingLogs.length === 1 ? "collection is" : "collections are"} not confirmed yet.`
     });
@@ -503,6 +377,7 @@ export async function buildTodaySummary(
   if (correctedCount > 0) {
     notes.push({
       level: "info",
+      kind: "collector-corrected",
       title: `${correctedCount} collector ${correctedCount === 1 ? "amount was" : "amounts were"} corrected in the last 7 days`,
       detail: "The employee changed what the collector had entered."
     });
@@ -528,19 +403,7 @@ export async function buildTodaySummary(
         oldestDayKey: oldestWaitingDayKey
       }
     },
-    bills: {
-      monthKey: billMonthKey,
-      billed: money(sumRegions((region) => region.billed)),
-      collected: money(sumRegions((region) => region.collected)),
-      remaining: money(sumRegions((region) => region.remaining)),
-      billCount: sumRegions((region) => region.billCount),
-      paidCount: sumRegions((region) => region.paidCount),
-      byRegion: billRegions,
-      olderUnpaid: {
-        amount: money(olderUnpaidBills.reduce((sum, bill) => sum + num(bill.remaining_amount), 0)),
-        customerCount: new Set(olderUnpaidBills.map((bill) => bill.customer_id)).size
-      }
-    },
+    bills: monthFigures.bills,
     lateLargeBills: {
       thresholdUsd: LARGE_BILL_USD,
       dueDay: LATE_BILL_DUE_DAY,
@@ -549,14 +412,7 @@ export async function buildTodaySummary(
       remaining: money(lateCustomers.reduce((sum, customer) => sum + customer.remaining, 0)),
       remainingUsd: money(lateCustomers.reduce((sum, customer) => sum + customer.remainingUsd, 0))
     },
-    energy: {
-      monthKey: billMonthKey,
-      payingKwh: Math.round(payingKwh * 10) / 10,
-      freeKwh: Math.round(freeKwh * 10) / 10,
-      generatorKwh: generatorKwh === null ? null : Math.round(generatorKwh * 10) / 10,
-      lossPercent,
-      generatorMissingFor
-    },
+    energy: monthFigures.energy,
     alerts: [...warnings, ...notes]
   };
 }
