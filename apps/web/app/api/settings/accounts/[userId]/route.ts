@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../../lib/auth/require-role";
+import { ACCOUNT_ROLES, describeRoleSaveError, type AccountRole } from "../../../../../lib/auth/role-home";
 
 type PatchBody = {
   fullName?: string;
-  role?: "manager" | "employee" | "collector";
+  role?: AccountRole;
   isActive?: boolean;
   newPassword?: string;
 };
@@ -31,7 +32,7 @@ export async function PATCH(request: Request, context: Context) {
       return NextResponse.json({ error: "You can't disable your own account." }, { status: 400 });
     }
 
-    if (body.role !== undefined && !["manager", "employee", "collector"].includes(body.role)) {
+    if (body.role !== undefined && !ACCOUNT_ROLES.includes(body.role)) {
       return NextResponse.json({ error: "Invalid role." }, { status: 400 });
     }
     if (body.newPassword !== undefined && body.newPassword.length < 8) {
@@ -58,7 +59,16 @@ export async function PATCH(request: Request, context: Context) {
         .from("app_users")
         .update(appUserPayload)
         .eq("email", targetEmail);
-      if (appUserError) return NextResponse.json({ error: appUserError.message }, { status: 500 });
+      if (appUserError) {
+        // The role is stored twice (sign-in profile above, app_users here).
+        // If this half fails, put the sign-in role back so the two never disagree.
+        if (body.role !== undefined) {
+          await supabase.auth.admin.updateUserById(targetUserId, {
+            user_metadata: targetUser.user.user_metadata
+          });
+        }
+        return NextResponse.json({ error: describeRoleSaveError(appUserError.message) }, { status: 500 });
+      }
     }
 
     return NextResponse.json({ ok: true });

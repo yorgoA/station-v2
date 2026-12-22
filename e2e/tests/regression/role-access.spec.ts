@@ -39,6 +39,22 @@ test("manager is redirected away from the collector area", async ({ browser }) =
   await context.close();
 });
 
+test("employee opening /today is sent back to the employee dashboard", async ({ browser }) => {
+  const context = await browser.newContext({ storageState: authFile("employee") });
+  const page = await context.newPage();
+  await page.goto("/today");
+  await expect(page).toHaveURL(/\/employee\/dashboard/);
+  await context.close();
+});
+
+test("signed-out visitor opening /today ends up on /login", async ({ browser }) => {
+  const context = await browser.newContext(); // no storageState -- no session
+  const page = await context.newPage();
+  await page.goto("/today");
+  await expect(page).toHaveURL(/\/login/);
+  await context.close();
+});
+
 test("signed-out visitor hitting a protected page ends up on /login", async ({ browser }) => {
   const context = await browser.newContext(); // no storageState -- no session
   const page = await context.newPage();

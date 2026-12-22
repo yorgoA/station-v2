@@ -1,0 +1,15 @@
+{
+  "name": "Station Today",
+  "short_name": "Today",
+  "description": "Today's collections, the month's bills and what needs attention.",
+  "start_url": "/today",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6f3",
+  "theme_color": "#f7f6f3",
+  "icons": [
+    { "src": "/icons/today-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/today-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/icons/today-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

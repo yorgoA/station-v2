@@ -4,12 +4,13 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppShell } from "../../../_components/app-shell";
 import { managerNavItems } from "../../../_components/role-nav";
+import type { AccountRole } from "../../../../lib/auth/role-home";
 
 type AccountRow = {
   id: string;
   email: string;
   displayName: string;
-  role: "manager" | "employee" | "collector";
+  role: AccountRole;
   isActive: boolean;
   createdAt: string;
 };
@@ -22,7 +23,7 @@ export default function ManagerAccountsSettingsPage() {
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [role, setRole] = useState<"manager" | "employee" | "collector">("employee");
+  const [role, setRole] = useState<AccountRole>("employee");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [creating, setCreating] = useState(false);
@@ -30,7 +31,7 @@ export default function ManagerAccountsSettingsPage() {
 
   const [selectedAccount, setSelectedAccount] = useState<AccountRow | null>(null);
   const [manageName, setManageName] = useState("");
-  const [manageRole, setManageRole] = useState<"manager" | "employee" | "collector">("employee");
+  const [manageRole, setManageRole] = useState<AccountRole>("employee");
   const [manageActive, setManageActive] = useState(true);
   const [newPassword, setNewPassword] = useState("");
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
@@ -145,7 +146,7 @@ export default function ManagerAccountsSettingsPage() {
   return (
     <AppShell
       title="Accounts"
-      subtitle="Create and manage manager, employee, and collector accounts"
+      subtitle="Create and manage manager, employee, collector and owner accounts"
       navItems={managerNavItems}
     >
       <Link href="/manager/settings" className="back-link">
@@ -191,6 +192,7 @@ export default function ManagerAccountsSettingsPage() {
               <option value="manager">Manager</option>
               <option value="employee">Employee</option>
               <option value="collector">Collector</option>
+              <option value="owner">Owner (Today page only)</option>
             </select>
           </label>
           <label htmlFor="account-password">
@@ -294,6 +296,7 @@ export default function ManagerAccountsSettingsPage() {
                   <option value="manager">Manager</option>
                   <option value="employee">Employee</option>
                   <option value="collector">Collector</option>
+                  <option value="owner">Owner (Today page only)</option>
                 </select>
               </label>
               <label htmlFor="manage-account-status">

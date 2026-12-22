@@ -3,6 +3,7 @@
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
+import { homePathForRole } from "../../lib/auth/role-home";
 import { BuildBadge } from "../_components/build-badge";
 import { ThemeToggle } from "../_components/theme-toggle";
 
@@ -35,13 +36,7 @@ export default function LoginPage() {
       (data.user.app_metadata?.role as string | undefined) ??
       "employee";
 
-    if (role === "manager") {
-      router.push("/manager/dashboard");
-    } else if (role === "collector") {
-      router.push("/collector/dashboard");
-    } else {
-      router.push("/employee/dashboard");
-    }
+    router.push(homePathForRole(role));
     router.refresh();
   }
 

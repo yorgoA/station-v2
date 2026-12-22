@@ -9,7 +9,7 @@ create extension if not exists "pgcrypto";
 do $$
 begin
   if not exists (select 1 from pg_type where typname = 'user_role') then
-    create type user_role as enum ('manager', 'employee', 'collector');
+    create type user_role as enum ('manager', 'employee', 'collector', 'owner');
   end if;
   if not exists (select 1 from pg_type where typname = 'billing_batch_status') then
     create type billing_batch_status as enum (

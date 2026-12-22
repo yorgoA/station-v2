@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
+import { homePathForRole } from "../../lib/auth/role-home";
 import { BuildBadge } from "./build-badge";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -245,12 +246,9 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
         (user.user_metadata?.role as string | undefined) ??
         (user.app_metadata?.role as string | undefined) ??
         "employee";
-      const homeByRole =
-        role === "manager"
-          ? "/manager/dashboard"
-          : role === "collector"
-            ? "/collector/dashboard"
-            : "/employee/dashboard";
+      // An owner account has no area of its own under /manager, /employee or
+      // /collector, so every check below sends it back to its single page.
+      const homeByRole = homePathForRole(role);
 
       if (path.startsWith("/manager") && role !== "manager") {
         router.push(homeByRole);

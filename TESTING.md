@@ -52,7 +52,12 @@ npm run report            # open the HTML report from the last run
 - AppShell's client-side role gate redirects cross-role visits instead of
   rendering the other role's page
 - The Monitors page's KPI row and "Linked kWh (included)" column render
+- `/api/today` is closed to signed-out visitors, employees and collectors and
+  open to a manager; `/today` sends a signed-out visitor to the login page and
+  an employee back to their dashboard
 
-**Not covered:** write flows -- submitting a billing batch, approving and
+**Not covered:** the owner role itself (there is no owner login in `e2e/.env`;
+check by hand that an owner lands on `/today` and is turned away from every
+other page), and write flows -- submitting a billing batch, approving and
 posting it, recording a QR collection and validating it. There is only one
 database, so don't add write tests that would run against real data.
