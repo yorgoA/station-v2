@@ -87,6 +87,10 @@ Core tables (see [`db/schema.sql`](db/schema.sql)):
 
 `amp-only` and `both` billing types now exist in `billing_types` seed data alongside `metered`/`fixed-monthly`, matching V1's five categories (`free` is the separate `customers.is_free_customer` flag). The employee entry UI still only exposes `metered`/`fixed-monthly` today — extending it to the other two is a fast-follow, not done in this pass.
 
+### Meter photos
+
+Billing Entry shrinks each meter photo on the device (longest side 1280 px, JPEG, about 0.1–0.2 MB) and sends it by itself as soon as it is picked, to `POST /api/billing/meter-photos`. The file goes to the private Supabase Storage bucket `meter-photos` (created on first use) under `<month>/<region>/<id>.jpg`, and the reading keeps only its address (`/photos/meter/...`) in `counter_image_url`. That address is served by the app to signed-in managers and employees only. A photo that could not be sent stays on the device and is sent again when the page is reopened or the readings are submitted. Readings saved before this change keep their photo inline in the same column and still display.
+
 `db/schema_notes.md` documents the exact V1 (Google Sheets) → V2 (Postgres) table/column mapping used for backfill, and `db/verify_calculation_parity.sql` / `SECURITY_CHECKLIST.md` are the pre-cutover verification and hardening checklists.
 
 ## Tech stack
