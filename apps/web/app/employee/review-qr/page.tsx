@@ -30,6 +30,24 @@ type QrCollectionLog = {
   scannedAt: string;
 };
 
+type ValidationAnswer = {
+  error?: string;
+  recordedAmountLbp?: number;
+  collectedAmount?: number;
+  currency?: "LBP" | "USD";
+  usdRate?: number | null;
+};
+
+/** What the confirmation took off the bill, in words. Dollars show their conversion. */
+function describeRecordedPayment(answer: ValidationAnswer): string {
+  if (typeof answer.recordedAmountLbp !== "number") return "Payment recorded.";
+  const lbp = `${formatNumber(answer.recordedAmountLbp)} LBP`;
+  if (answer.currency === "USD" && typeof answer.collectedAmount === "number" && answer.usdRate) {
+    return `Payment recorded: ${lbp} (${formatNumber(answer.collectedAmount)} USD at ${formatNumber(answer.usdRate)}).`;
+  }
+  return `Payment recorded: ${lbp}.`;
+}
+
 export default function EmployeeReviewQrPage() {
   const [logs, setLogs] = useState<QrCollectionLog[]>([]);
   const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
@@ -84,13 +102,13 @@ export default function EmployeeReviewQrPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({})
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as ValidationAnswer;
       if (!response.ok) {
         setMessage(payload.error ?? "Failed to validate cash handover.");
         return;
       }
       setLogs((prev) => prev.filter((item) => item.id !== log.id));
-      setMessage(`Cash validated for ${log.customerName}. Payment recorded.`);
+      setMessage(`Cash validated for ${log.customerName}. ${describeRecordedPayment(payload)}`);
       closeDetailsModal();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unknown validation error.");
@@ -124,14 +142,14 @@ export default function EmployeeReviewQrPage() {
           modificationReason: modificationReason.trim()
         })
       });
-      const payload = (await response.json()) as { error?: string };
+      const payload = (await response.json()) as ValidationAnswer;
       if (!response.ok) {
         setMessage(payload.error ?? "Failed to validate modifications.");
         return;
       }
       setLogs((prev) => prev.filter((item) => item.id !== log.id));
       setModifyMode(false);
-      setMessage(`Modifications validated for ${log.customerName}. Payment recorded.`);
+      setMessage(`Modifications validated for ${log.customerName}. ${describeRecordedPayment(payload)}`);
       closeDetailsModal();
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unknown validation error.");
@@ -287,11 +305,17 @@ export default function EmployeeReviewQrPage() {
                 <p className="muted">المحصّل — Collected</p>
                 <p>
                   {formatNumber(selectedLog.collectedAmount)} {selectedLog.currency ?? "LBP"}
-                  {selectedLog.expectedAmount != null &&
+                  {selectedLog.currency !== "USD" &&
+                  selectedLog.expectedAmount != null &&
                   selectedLog.collectedAmount < selectedLog.expectedAmount ? (
                     <span style={{ color: "var(--warning)" }}> — دفعة جزئية (partial)</span>
                   ) : null}
                 </p>
+                {selectedLog.currency === "USD" ? (
+                  <p className="muted" style={{ marginTop: 4 }}>
+                    Dollars are converted to LBP at this month&apos;s saved dollar rate when you confirm.
+                  </p>
+                ) : null}
               </div>
               <div>
                 <p className="muted">Bill Scan</p>
