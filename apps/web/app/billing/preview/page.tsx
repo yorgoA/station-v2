@@ -5,7 +5,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { type BillingEntryRow } from "../../../lib/types/billing";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
-import { billingTypeNeedsMeterReading } from "../../../lib/billing/billing-types";
+import { isReadingComplete } from "../../../lib/billing/billing-types";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
 
@@ -138,11 +138,7 @@ function BillingPreviewContent() {
     (acc, row) => acc + (row.previousCounter + 120 - row.previousCounter),
     0
   );
-  const readyRows = filteredRows.filter(
-    (row) =>
-      !billingTypeNeedsMeterReading(row.billingType) ||
-      (row.newCounter !== undefined && row.newCounter >= row.previousCounter && Boolean(row.counterImageName))
-  ).length;
+  const readyRows = filteredRows.filter(isReadingComplete).length;
   const previewStatus =
     completedRows === 0
       ? "empty"
@@ -209,13 +205,7 @@ function BillingPreviewContent() {
       return [];
     })();
     const regionCompletedRows = regionRows.length;
-    const regionReadyRows = regionRows.filter(
-      (row) =>
-        !billingTypeNeedsMeterReading(row.billingType) ||
-        (row.newCounter !== undefined &&
-          row.newCounter >= row.previousCounter &&
-          Boolean(row.counterImageName))
-    ).length;
+    const regionReadyRows = regionRows.filter(isReadingComplete).length;
     const regionEstimatedConsumption = regionRows.reduce(
       (acc, row) => acc + (row.previousCounter + 120 - row.previousCounter),
       0

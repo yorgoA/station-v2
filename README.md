@@ -33,7 +33,7 @@ Billing types determine which components apply to a given customer:
 - `amp-only` — billed on the ampere tier only (flat monthly fee, no meter reading needed).
 - `both` — ampere fee + consumption charge combined.
 - `fixed-monthly` — a flat recurring charge unrelated to metering.
-- `free` — no charge; still metered for loss-tracking purposes.
+- `free` — no charge; the meter reading is optional at billing entry and only tracks consumption (also used for monitor meters).
 
 Per meter reading:
 ```

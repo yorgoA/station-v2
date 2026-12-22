@@ -156,7 +156,7 @@ export async function GET(_request: Request, { params }: { params: { customerId:
           discountAmount: Number(b.discount_amount ?? 0),
           amount: Number(b.amount ?? 0),
           remainingAmount: Number(b.remaining_amount ?? 0),
-          status: String(b.status ?? "unpaid"),
+          status: Number(b.amount ?? 0) <= 0 ? "paid" : String(b.status ?? "unpaid"),
           counterImageUrl: b.billing_batch_id
             ? (counterImageByBatchId.get(String(b.billing_batch_id)) ?? null)
             : null
