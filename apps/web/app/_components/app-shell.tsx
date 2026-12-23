@@ -8,6 +8,7 @@ import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
 import { portalHere, portalLogoutUrl } from "../../lib/portal";
 import { BuildBadge } from "./build-badge";
+import { collectorNavItems, employeeNavItems, managerNavItems } from "./role-nav";
 import { ThemeToggle } from "./theme-toggle";
 
 export type NavItem = {
@@ -22,8 +23,6 @@ export type NavItem = {
     | "print"
     | "payments"
     | "review_qr"
-    | "reports"
-    | "loss"
     | "settings"
     | "logout";
 };
@@ -39,42 +38,6 @@ type AppShellProps = {
    *  URL as a customer's) where the pathname alone can't tell which nav item should light up. */
   activeHref?: string;
 };
-
-const defaultNavItems: NavItem[] = [
-  { href: "/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/customers", label: "Customers", icon: "customers" },
-  { href: "/billing/entry", label: "Billing Entry", icon: "billing" },
-  { href: "/billing/preview", label: "Billing Preview", icon: "preview" },
-  { href: "/billing/approvals", label: "Approvals", icon: "approvals" },
-  { href: "/billing/print", label: "Print", icon: "print" },
-  { href: "/payments", label: "Payments", icon: "payments" },
-  { href: "/reports/overview", label: "Reports Overview", icon: "reports" },
-  { href: "/reports/loss-analysis", label: "Loss Analysis", icon: "loss" },
-  { href: "/settings", label: "Settings", icon: "settings" }
-];
-
-const managerDefaultNavItems: NavItem[] = [
-  { href: "/manager/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/manager/customers", label: "Customers", icon: "customers" },
-  { href: "/manager/monitors", label: "Monitors", icon: "customers" },
-  { href: "/manager/approvals", label: "Approvals", icon: "approvals" },
-  { href: "/manager/settings", label: "Settings", icon: "settings" }
-];
-
-const employeeDefaultNavItems: NavItem[] = [
-  { href: "/employee/dashboard", label: "Dashboard", icon: "dashboard" },
-  { href: "/employee/billing/entry", label: "Billing Entry", icon: "billing" },
-  { href: "/employee/billing/preview", label: "Billing Preview", icon: "preview" },
-  { href: "/employee/billing/print", label: "Print", icon: "print" },
-  { href: "/employee/payments", label: "Payments", icon: "payments" },
-  { href: "/employee/review-qr", label: "Review QR", icon: "review_qr" },
-  { href: "/employee/customers", label: "Customers", icon: "customers" },
-  { href: "/employee/monitors", label: "Monitors", icon: "customers" }
-];
-
-const collectorDefaultNavItems: NavItem[] = [
-  { href: "/collector/dashboard", label: "Dashboard", icon: "dashboard" }
-];
 
 function NavIcon({ name }: { name: NavItem["icon"] }) {
   const common = {
@@ -146,22 +109,6 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
           <path {...common} d="M15 15h2m-2 3h5m-2-3v5" />
         </svg>
       );
-    case "reports":
-      return (
-        <svg viewBox="0 0 24 24">
-          <path {...common} d="M4 20h16" />
-          <path {...common} d="M7 16V9" />
-          <path {...common} d="M12 16V5" />
-          <path {...common} d="M17 16v-7" />
-        </svg>
-      );
-    case "loss":
-      return (
-        <svg viewBox="0 0 24 24">
-          <path {...common} d="M4 6l6 6 4-4 6 6" />
-          <path {...common} d="M20 14v5h-5" />
-        </svg>
-      );
     case "settings":
       return (
         <svg viewBox="0 0 24 24">
@@ -211,12 +158,12 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
   const resolvedNavItems =
     navItems ??
     (pathname.startsWith("/manager")
-      ? managerDefaultNavItems
+      ? managerNavItems
       : pathname.startsWith("/employee")
-        ? employeeDefaultNavItems
+        ? employeeNavItems
         : pathname.startsWith("/collector")
-          ? collectorDefaultNavItems
-          : defaultNavItems);
+          ? collectorNavItems
+          : []);
 
   useEffect(() => {
     const saved = window.localStorage.getItem("station_v2_sidebar_open");

@@ -6,7 +6,7 @@ export default function ManagerSettingsPage() {
   return (
     <AppShell
       title="Settings"
-      subtitle="Open a settings area to manage policies, pricing, and account controls"
+      subtitle="Prices, accounts and the billing calendar"
       navItems={managerNavItems}
     >
       <div className="card">
@@ -20,13 +20,6 @@ export default function ManagerSettingsPage() {
           <p className="muted">Manage ampere prices, monthly kWh tariffs, and fallback pricing.</p>
           <Link href="/manager/settings/pricing" className="action-link-btn">
             Open Numbers and Prices
-          </Link>
-        </div>
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>Notification Policies</h3>
-          <p className="muted">Set channels for approvals, QR alerts, and generator reminders.</p>
-          <Link href="/manager/settings/notifications" className="action-link-btn">
-            Open Notification Policies
           </Link>
         </div>
         <div className="card">

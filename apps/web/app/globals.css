@@ -205,9 +205,7 @@ h3 {
 /* tabular figures wherever numbers are read/compared */
 table,
 .kpi-value,
-.num,
-.money-section,
-.kwh-section {
+.num {
   font-variant-numeric: tabular-nums;
   font-feature-settings: "tnum" 1;
 }
@@ -425,13 +423,6 @@ table,
   font-size: 0.9rem;
 }
 
-.header-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
 .row-between {
   display: flex;
   align-items: center;
@@ -451,13 +442,6 @@ table,
 
 .info-grid > div {
   padding: 4px 0;
-}
-
-.info-field {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  margin-bottom: 10px;
 }
 
 .card-actions-right {
@@ -1056,19 +1040,8 @@ input::placeholder {
   color: var(--danger);
 }
 
-/* ---------- money / kwh accent sections ------------------ */
+/* ---------- money / kwh accents -------------------------- */
 
-.money-section {
-  border-color: var(--accent-border);
-  background: var(--accent-muted);
-}
-
-.kwh-section {
-  border-color: var(--success-border);
-  background: var(--success-muted);
-}
-
-.kpi-money,
 .kpi-accent {
   border-left: 3px solid var(--accent);
 }

@@ -111,7 +111,6 @@ function BillingEntryContent() {
   const [serverCurrentStatus, setServerCurrentStatus] = useState<string | null>(null);
   const [currentBatchId, setCurrentBatchId] = useState<string | null>(null);
   const [batchReviewItems, setBatchReviewItems] = useState<BatchReviewItem[] | null>(null);
-  const [batchManagerNote, setBatchManagerNote] = useState<string>("");
   const [reviewFeedback, setReviewFeedback] = useState<Record<string, ReviewRowFeedback>>({});
   // Photos picked on this device that are not on the server yet (shrunk, as data URLs).
   // Once a photo is sent, the row keeps its address instead and the copy here is dropped.
@@ -339,13 +338,11 @@ function BillingEntryContent() {
   useEffect(() => {
     if (!isHydrated || regionFilter === "all") {
       setBatchReviewItems(null);
-      setBatchManagerNote("");
       setReviewFeedback({});
       return;
     }
     if (serverCurrentStatus !== "changes_requested" || !currentBatchId) {
       setBatchReviewItems(null);
-      setBatchManagerNote("");
       setReviewFeedback({});
       return;
     }
@@ -354,7 +351,6 @@ function BillingEntryContent() {
       .then(async (response) => {
         if (!response.ok) throw new Error("Failed to load manager review.");
         return response.json() as Promise<{
-          batch?: { managerNote?: string };
           items: Array<{
             customerNumber: string;
             reviewState?: "approved" | "changes_needed";
@@ -364,7 +360,6 @@ function BillingEntryContent() {
       })
       .then((payload) => {
         if (cancelled) return;
-        setBatchManagerNote(payload.batch?.managerNote ?? "");
         const items = (payload.items ?? []).map((item) => ({
           customerNumber: item.customerNumber,
           reviewState: item.reviewState,
@@ -375,7 +370,6 @@ function BillingEntryContent() {
       .catch(() => {
         if (!cancelled) {
           setBatchReviewItems(null);
-          setBatchManagerNote("");
           setReviewFeedback({});
         }
       });
