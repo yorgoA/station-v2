@@ -4,16 +4,16 @@ import { apiRateLimiter } from "./lib/rate-limit";
 
 /**
  * Bare (non-role-prefixed) routes whose page.tsx still exists but is meant to be
- * reached only via its role-prefixed path (e.g. /employee/billing/entry re-exports
- * /billing/entry, /manager/approvals re-exports /billing/approvals). AppShell's
- * client-side role gate only restricts paths under /manager, /employee, /collector
- * — a bare path like /billing/entry falls into its ungated "general" zone, so
- * without this redirect any authenticated user of any role could open it directly.
+ * reached only via its role-prefixed path (/employee/billing/entry re-exports
+ * /billing/entry, and so on for preview and print). AppShell's client-side role
+ * gate only restricts paths under /manager, /employee, /collector — a bare path
+ * like /billing/entry falls into its ungated "general" zone, so without this
+ * redirect any authenticated user of any role could open it directly.
  * Routes whose page.tsx was deleted (old /customers, /payments, /settings,
- * /reports/*, /dashboard, /supabase-check placeholders) don't need an entry here
- * anymore since they 404 on their own.
+ * /reports/*, /dashboard, /billing/approvals) don't need an entry here: they
+ * 404 on their own.
  */
-const legacyRoutes = new Set(["/billing/entry", "/billing/preview", "/billing/approvals", "/billing/print"]);
+const legacyRoutes = new Set(["/billing/entry", "/billing/preview", "/billing/print"]);
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;

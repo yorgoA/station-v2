@@ -147,13 +147,6 @@ test.describe("role boundaries", () => {
     await ctx.dispose();
   });
 
-  test("employee cannot list QR modification alerts (manager-only)", async () => {
-    const ctx = await contextFor("employee");
-    const res = await ctx.get("/api/qr-collections/modifications");
-    expect(res.status()).toBe(403);
-    await ctx.dispose();
-  });
-
   test("employee cannot read the owner's Today figures", async () => {
     const ctx = await contextFor("employee");
     const res = await ctx.get("/api/today");

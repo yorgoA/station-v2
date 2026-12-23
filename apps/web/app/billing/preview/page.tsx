@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { type BillingEntryRow } from "../../../lib/types/billing";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";

@@ -17,17 +17,3 @@ export type BillingEntryRow = {
   obligatoryLinkedToCustomerNumber?: string;
   counterImageName?: string;
 };
-
-export type BillingBatchStatus = "draft" | "pending_review" | "changes_requested" | "approved_posted";
-
-export type BillingApprovalBatch = {
-  id: string;
-  monthKey: string;
-  regionCode: string;
-  submittedBy: string;
-  submittedAt: string;
-  status: BillingBatchStatus;
-  managerNote?: string;
-  itemsCount: number;
-  totalAmount: number;
-};
