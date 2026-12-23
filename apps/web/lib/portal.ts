@@ -38,6 +38,11 @@ export function portalLoginUrl(portal: Portal, returnTo: string) {
   return `${portal.url}/?next=${encodeURIComponent(returnTo)}`;
 }
 
+/** The portal's home page: the list of the person's apps. */
+export function portalHomeUrl(portal: Portal) {
+  return `${portal.url}/`;
+}
+
 /** The portal page that signs the person out of every app. */
 export function portalLogoutUrl(portal: Portal) {
   return `${portal.url}/logout`;

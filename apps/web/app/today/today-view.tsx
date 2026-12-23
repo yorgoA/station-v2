@@ -10,6 +10,8 @@ type TodayViewProps = {
   refreshError: string | null;
   onRefresh: () => void;
   onSignOut: () => void;
+  /** The portal's list of apps, when this app is opened through the portal. */
+  allAppsHref?: string | null;
 };
 
 /** A day key is a plain calendar date, so it is formatted as UTC to keep it on that date. */
@@ -77,7 +79,14 @@ function RefreshIcon() {
   );
 }
 
-export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut }: TodayViewProps) {
+export function TodayView({
+  data,
+  refreshing,
+  refreshError,
+  onRefresh,
+  onSignOut,
+  allAppsHref
+}: TodayViewProps) {
   const { cash, bills, energy, alerts } = data;
   const late = data.lateLargeBills;
   const rate = data.dollarRate;
@@ -393,6 +402,11 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
       </section>
 
       <footer className="today-footer">
+        {allAppsHref ? (
+          <a className="today-signout" href={allAppsHref}>
+            All apps
+          </a>
+        ) : null}
         <button type="button" className="today-signout" onClick={onSignOut}>
           Sign out
         </button>
