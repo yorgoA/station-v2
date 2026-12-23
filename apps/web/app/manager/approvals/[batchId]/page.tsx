@@ -1,779 +1,899 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams } from "next/navigation";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppShell } from "../../../_components/app-shell";
 import { managerNavItems } from "../../../_components/role-nav";
-import { type BillingEntryRow } from "../../../../lib/types/billing";
-import { billingTypeNeedsMeterReading } from "../../../../lib/billing/billing-types";
-import { formatLbp } from "../../../../lib/format";
+import { formatKwh, formatLbp, formatNumber, formatUsd, lbpToUsd } from "../../../../lib/format";
+import { STATION_TIME_ZONE } from "../../../../lib/today/station-day";
+import type { CheckRow, CheckTotals, ReadingFlag, ReadingsCheck } from "../../../../lib/types/readings-check";
+import { Money, ShowAll, matchesSearch, monthLabel, plural, useFirstRows } from "../../_lists/list-kit";
 
-export default function ManagerApprovalBatchPage() {
+/**
+ * The manager's check before a month's bills are posted. Only the unusual
+ * lines are listed: nothing has to be approved one by one. A wrong reading is
+ * corrected here, and one button posts the bills.
+ */
+
+const FLAG_LABELS: Record<ReadingFlag, string> = {
+  not_ready: "Bill cannot be made",
+  amount_change: "Amount change asked",
+  sent_back: "You sent it back",
+  far_above: "Far above usual",
+  no_consumption: "No consumption",
+  far_below: "Far below usual"
+};
+
+type Message = { tone: "ok" | "error"; text: string };
+
+function whenLabel(iso: string | null): string {
+  if (!iso) return "";
+  return new Intl.DateTimeFormat("en-GB", {
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: STATION_TIME_ZONE
+  }).format(new Date(iso));
+}
+
+const kwhDigits = (value: number) => formatNumber(value, { maxDecimals: 1 });
+
+/** "+4%" against last month, or nothing when there is nothing to compare with. */
+function changeLabel(now: number | null, before: number | null | undefined): string {
+  if (now === null || before == null || before <= 0) return "";
+  const change = Math.round(((now - before) / before) * 100);
+  if (change === 0) return "same as last month";
+  return `${change > 0 ? "+" : "−"}${Math.abs(change)}% on last month`;
+}
+
+/** Why this line is listed, in a few words, with the number that explains it. */
+function whyOf(row: CheckRow, flag: ReadingFlag): string {
+  if (flag === "far_above" || flag === "far_below") {
+    return `Far ${flag === "far_above" ? "above" : "below"} the usual ${kwhDigits(row.usualKwh ?? 0)} kWh`;
+  }
+  if (flag === "no_consumption" && row.usualKwh !== null) {
+    return `${FLAG_LABELS[flag]} (usually ${kwhDigits(row.usualKwh)} kWh)`;
+  }
+  if (flag === "amount_change" && row.amountChange?.decision) {
+    return row.amountChange.decision === "approved" ? "Amount change approved" : "Amount change refused";
+  }
+  if (flag === "not_ready" && row.notReady) return row.notReady;
+  return FLAG_LABELS[flag];
+}
+
+function SummaryTile({
+  label,
+  value,
+  unit,
+  small,
+  sub,
+  tone
+}: {
+  label: string;
+  value: string | null;
+  unit?: string;
+  small?: string;
+  sub: string;
+  tone: "money" | "energy";
+}) {
+  return (
+    <div className={`card glance-tile is-${tone}${value === null ? " is-empty" : ""}`}>
+      <p className="glance-tile-label">{label}</p>
+      <p className="glance-tile-value">
+        {value ?? "—"}
+        {value !== null && unit ? <span className="glance-unit">{unit}</span> : null}
+      </p>
+      {value !== null && small ? <p className="glance-tile-lbp">{small}</p> : null}
+      <p className="glance-tile-sub">{sub}</p>
+    </div>
+  );
+}
+
+export default function ManagerReadingsCheckPage() {
   const params = useParams<{ batchId: string }>();
-  const router = useRouter();
   const batchId = params?.batchId ?? "";
-  const [serverBatch, setServerBatch] = useState<{
-    id: string;
-    monthKey: string;
-    regionCode: string;
-    status: "pending_review" | "changes_requested" | "approved_posted";
-    managerNote?: string;
-    submittedAt?: string;
-  } | null>(null);
-  const [serverItems, setServerItems] = useState<BillingEntryRow[] | null>(null);
-  const [rowStates, setRowStates] = useState<Record<string, "approved" | "changes_needed">>({});
-  const [rowNotes, setRowNotes] = useState<Record<string, string>>({});
-  const [employeeChangeSummaryByRowId, setEmployeeChangeSummaryByRowId] = useState<Record<string, string>>(
-    {}
-  );
-  const [fixProposalByRowId, setFixProposalByRowId] = useState<
-    Record<
-      string,
-      {
-        currentAmount: number;
-        proposedAmount: number;
-        note?: string;
-        decision?: "approved" | "rejected";
-      }
-    >
-  >({});
-  const [fixProposalBusyRowId, setFixProposalBusyRowId] = useState<string | null>(null);
-  const [initialReviewStates, setInitialReviewStates] = useState<
-    Record<string, "approved" | "changes_needed">
-  >({});
-  const [pendingModificationRows, setPendingModificationRows] = useState<Record<string, boolean>>({});
-  const [modificationStartNotes, setModificationStartNotes] = useState<Record<string, string>>({});
-  const [banner, setBanner] = useState("");
-  const [sentToEmployee, setSentToEmployee] = useState(false);
-  const [posting, setPosting] = useState(false);
-  const [kwhPriceMissing, setKwhPriceMissing] = useState(false);
-  const [kwhModalOpen, setKwhModalOpen] = useState(false);
-  /** The station's dollar rate: what the month's own rate starts from. */
-  const [stationDollarRate, setStationDollarRate] = useState<number | null>(null);
-  useEffect(() => {
-    fetch("/api/settings/dollar-rate", { cache: "no-store" })
-      .then(async (response) => (response.ok ? ((await response.json()) as { rate?: number }) : null))
-      .then((payload) => {
-        if (payload && Number(payload.rate) > 0) setStationDollarRate(Number(payload.rate));
-      })
-      .catch(() => undefined);
-  }, []);
-  const [kwhModalPrice, setKwhModalPrice] = useState("");
-  const [kwhModalUsdRate, setKwhModalUsdRate] = useState("");
-  const [kwhModalSaving, setKwhModalSaving] = useState(false);
-  const [kwhModalError, setKwhModalError] = useState("");
-  const [imageModalSrc, setImageModalSrc] = useState<string>("");
 
-  const selectedBatch = useMemo(
+  const [check, setCheck] = useState<ReadingsCheck | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [notFound, setNotFound] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const requestRef = useRef(0);
+
+  const [view, setView] = useState<"look" | "all">("look");
+  const [search, setSearch] = useState("");
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [counterDraft, setCounterDraft] = useState("");
+  const [noteDraft, setNoteDraft] = useState("");
+  /** Lines the manager wants the employee to redo, with the note for each. Sent in one go. */
+  const [sendBack, setSendBack] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState<"reading" | "amount" | "price" | "post" | "send" | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [confirmingPost, setConfirmingPost] = useState(false);
+  const [photo, setPhoto] = useState("");
+  const [priceDraft, setPriceDraft] = useState("");
+  const [rateDraft, setRateDraft] = useState("");
+
+  const load = useCallback(async () => {
+    if (!batchId) return;
+    const request = ++requestRef.current;
+    setLoading(true);
+    try {
+      const response = await fetch(`/api/billing/batches/${batchId}/check`, { cache: "no-store" });
+      if (request !== requestRef.current) return;
+      if (response.status === 404) {
+        setNotFound(true);
+        return;
+      }
+      if (!response.ok) throw new Error(`Unexpected status ${response.status}`);
+      const payload = (await response.json()) as ReadingsCheck;
+      if (request !== requestRef.current) return;
+      setCheck(payload);
+      setLoadError(null);
+    } catch {
+      if (request === requestRef.current) {
+        setLoadError("The readings could not be loaded. Check the connection and try again.");
+      }
+    } finally {
+      if (request === requestRef.current) setLoading(false);
+    }
+  }, [batchId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const allRows = useMemo(() => check?.rows ?? [], [check]);
+  const searching = search.trim() !== "";
+  // While the month is back with the employee, the lines of interest are the ones sent back.
+  const sentBackOnly = check?.batch.status === "changes_requested";
+  const toLookAt = useMemo(
+    () => allRows.filter((row) => (sentBackOnly ? row.flags.includes("sent_back") : row.flags.length > 0)),
+    [allRows, sentBackOnly]
+  );
+  const rows = useMemo(
     () =>
-      serverBatch
-        ? {
-            ...serverBatch,
-            submittedBy: "System",
-            itemsCount: serverItems?.length ?? 0,
-            totalAmount: 0
-          }
-        : null,
-    [serverBatch, serverItems]
+      // A search looks through every line, so that any customer can be found.
+      searching
+        ? allRows.filter((row) => matchesSearch(search, row.customerName, row.customerNumber))
+        : view === "all"
+          ? allRows
+          : toLookAt,
+    [allRows, toLookAt, search, searching, view]
   );
-  const activeRows = useMemo(() => {
-    if (serverItems && serverItems.length > 0) return serverItems;
-    return [];
-  }, [serverItems]);
-  const allRowsDecided = activeRows.length > 0 && activeRows.every((row) => Boolean(rowStates[row.id]));
-  const hasChangesNeeded = activeRows.some((row) => rowStates[row.id] === "changes_needed");
-  const allApproved = activeRows.length > 0 && activeRows.every((row) => rowStates[row.id] === "approved");
-  const hasUndecidedFixProposal = Object.values(fixProposalByRowId).some((p) => !p.decision);
-  const zeroAmountFixedRows = activeRows.filter(
-    (row) => row.billingType === "fixed-monthly" && !row.isFreeCustomer && (row.fixedMonthlyAmount ?? 0) <= 0
-  );
-  const toImageHref = (value?: string) => {
-    const raw = String(value ?? "").trim();
-    if (!raw) return "";
-    if (raw.startsWith("uploads/data:image/")) return raw.slice("uploads/".length);
-    if (raw.startsWith("data:image/")) return raw;
-    if (raw.startsWith("http://") || raw.startsWith("https://")) return raw;
-    if (raw.startsWith("/")) return raw;
-    if (raw.startsWith("uploads/")) return "";
-    return "";
-  };
+  const { shown, hidden, showAll } = useFirstRows(rows, `${batchId}|${view}|${search}`);
 
-  const loadBatch = useCallback(
-    async (opts?: { preserveReviewState?: boolean }) => {
-      if (!batchId) return;
-      try {
-        const response = await fetch(`/api/billing/batches/${batchId}`);
-        if (!response.ok) throw new Error("Failed to load batch from server.");
-        const payload = (await response.json()) as {
-          batch: {
-            id: string;
-            monthKey: string;
-            regionCode: string;
-            status: "pending_review" | "changes_requested" | "approved_posted";
-            managerNote?: string;
-            submittedAt?: string;
-          };
-          items: Array<{
-            id: string;
-            customerNumber: string;
-            customerName: string;
-            billingType?: string;
-            isFreeCustomer?: boolean;
-            previousCounter: number;
-            newCounter: number;
-            counterImageName: string;
-            currentFixedMonthlyAmount?: number;
-            proposedFixedMonthlyAmount?: number;
-            proposedFixedMonthlyNote?: string;
-            proposedFixedMonthlyDecision?: "approved" | "rejected";
-            reviewState?: "approved" | "changes_needed";
-            reviewNote?: string;
-            employeeChangeSummary?: string;
-          }>;
-        };
-        setServerBatch(payload.batch);
-        setServerItems(
-          payload.items.map((item) => ({
-            id: item.id,
-            customerNumber: item.customerNumber,
-            customerName: item.customerName,
-            regionCode: payload.batch.regionCode as "mrah" | "printania",
-            previousCounter: Number(item.previousCounter),
-            newCounter: Number(item.newCounter),
-            counterImageName: item.counterImageName,
-            billingType: item.billingType ?? "metered",
-            isFreeCustomer: Boolean(item.isFreeCustomer),
-            fixedMonthlyAmount: Number(item.currentFixedMonthlyAmount ?? 0),
-            isMonitor: false
-          }))
-        );
-        setEmployeeChangeSummaryByRowId(
-          Object.fromEntries(
-            payload.items
-              .filter((item) => Boolean(item.employeeChangeSummary))
-              .map((item) => [item.id, String(item.employeeChangeSummary)])
-          )
-        );
-        setFixProposalByRowId(
-          Object.fromEntries(
-            payload.items
-              .filter((item) => item.proposedFixedMonthlyAmount != null)
-              .map((item) => [
-                item.id,
-                {
-                  currentAmount: Number(item.currentFixedMonthlyAmount ?? 0),
-                  proposedAmount: Number(item.proposedFixedMonthlyAmount),
-                  note: item.proposedFixedMonthlyNote,
-                  decision: item.proposedFixedMonthlyDecision
-                }
-              ])
-          )
-        );
-        if (!opts?.preserveReviewState) {
-          const nextStates: Record<string, "approved" | "changes_needed"> = {};
-          const nextNotes: Record<string, string> = {};
-          const nextInitialStates: Record<string, "approved" | "changes_needed"> = {};
-          for (const item of payload.items) {
-            if (item.reviewState) {
-              nextStates[item.id] = item.reviewState;
-              nextInitialStates[item.id] = item.reviewState;
-            } else if (payload.batch.status !== "pending_review") {
-              // Sent/posted batches are treated as finalized for display.
-              nextStates[item.id] = "approved";
-            }
-            if (item.reviewNote) nextNotes[item.id] = item.reviewNote;
-          }
-          setRowStates(nextStates);
-          setRowNotes(nextNotes);
-          setInitialReviewStates(nextInitialStates);
-        }
-      } catch {
-        setServerBatch(null);
-        setServerItems(null);
-        setEmployeeChangeSummaryByRowId({});
-        setFixProposalByRowId({});
-        setInitialReviewStates({});
-        setBanner("Failed to load server batch details.");
-      }
-    },
-    [batchId]
-  );
-
-  useEffect(() => {
-    void loadBatch();
-  }, [loadBatch]);
-
-  async function decideFixProposal(rowId: string, decision: "approved" | "rejected") {
-    setFixProposalBusyRowId(rowId);
-    setBanner("");
-    try {
-      const response = await fetch(`/api/billing/batches/${batchId}/fixed-amount-proposal`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId: rowId, decision })
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        setBanner(data.error ?? "Failed to record decision on the proposed amount.");
-        return;
-      }
-      await loadBatch({ preserveReviewState: true });
-      setBanner(
-        decision === "approved"
-          ? "Proposed fixed-monthly amount approved and applied to the customer."
-          : "Proposed fixed-monthly amount rejected; the customer's amount is unchanged."
-      );
-    } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Failed to record decision.");
-    } finally {
-      setFixProposalBusyRowId(null);
-    }
-  }
-
-  function startModification(rowId: string) {
-    setPendingModificationRows((prev) => ({ ...prev, [rowId]: true }));
-    setModificationStartNotes((prev) => ({ ...prev, [rowId]: rowNotes[rowId] ?? "" }));
-  }
-
-  function validateModification(rowId: string) {
-    const note = rowNotes[rowId]?.trim();
-    if (!note) {
-      setBanner("Manager note is required before validating modification.");
-      return;
-    }
-    setRowStates((prev) => ({ ...prev, [rowId]: "changes_needed" }));
-    setPendingModificationRows((prev) => ({ ...prev, [rowId]: false }));
-    setBanner("");
-  }
-
-  function cancelModification(rowId: string) {
-    setPendingModificationRows((prev) => ({ ...prev, [rowId]: false }));
-  }
-
-  function cancelNoteAndValidate(rowId: string) {
-    setRowNotes((prev) => ({ ...prev, [rowId]: "" }));
-    setRowStates((prev) => ({ ...prev, [rowId]: "approved" }));
-    setPendingModificationRows((prev) => ({ ...prev, [rowId]: false }));
-    setBanner("");
-  }
-
-  function reopenDecision(rowId: string) {
-    setRowStates((prev) => {
-      const next = { ...prev };
-      delete next[rowId];
-      return next;
-    });
-    setPendingModificationRows((prev) => ({ ...prev, [rowId]: false }));
-  }
-
-  async function approveAndPost(opts?: { skipConfirm?: boolean }) {
-    if (!selectedBatch) return;
-    if (!allApproved) {
-      setBanner("Every row must be marked Approved before posting the batch.");
-      return;
-    }
-    if (hasUndecidedFixProposal) {
-      setBanner("Decide every proposed fixed-monthly correction (Approve / Reject) before posting.");
-      return;
-    }
-    if (zeroAmountFixedRows.length > 0) {
-      setBanner(
-        `These fixed-monthly customers have no amount set (bill would be 0): ${zeroAmountFixedRows
-          .map((row) => row.customerNumber)
-          .join(", ")}. Set it on the customer profile, or approve a proposed correction, before posting.`
-      );
-      return;
-    }
-    if (
-      !opts?.skipConfirm &&
-      typeof window !== "undefined" &&
-      !window.confirm("Approve and post this batch? This writes the final bills and cannot be undone.")
-    ) {
-      return;
-    }
-    setPosting(true);
-    setBanner("");
-    let navigatingAway = false;
-    try {
-      const response = await fetch(`/api/billing/batches/${batchId}/approve`, { method: "POST" });
-      const payload = (await response.json()) as { error?: string; status?: string };
-      if (!response.ok) {
-        const message = payload.error ?? "Failed to approve and post the batch.";
-        setBanner(message);
-        // Missing month price is fixable right here via the modal, without
-        // leaving the page and losing the row-by-row review that's in progress.
-        setKwhPriceMissing(/no kwh price/i.test(message));
-        return;
-      }
-      setKwhPriceMissing(false);
-      setBanner("Batch approved and posted — the final bills have been written. Returning to Approvals…");
-      navigatingAway = true;
-      setTimeout(() => router.push("/manager/approvals"), 1200);
-    } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Failed to approve and post the batch.");
-    } finally {
-      if (!navigatingAway) setPosting(false);
-    }
-  }
-
-  async function saveKwhPriceAndPost() {
-    if (!selectedBatch) return;
-    const price = Number(kwhModalPrice);
-    if (!Number.isFinite(price) || price <= 0) {
-      setKwhModalError("Enter a price per kWh greater than 0.");
-      return;
-    }
-    const usdRateTrimmed = kwhModalUsdRate.trim();
-    const usdRate = usdRateTrimmed === "" ? null : Number(usdRateTrimmed);
-    if (usdRate !== null && (!Number.isFinite(usdRate) || usdRate <= 0)) {
-      setKwhModalError("USD rate must be a positive number (LBP per 1 USD), or left blank.");
-      return;
-    }
-    setKwhModalSaving(true);
-    setKwhModalError("");
-    try {
-      const response = await fetch("/api/settings/pricing/kwh-tariff", {
-        method: "PUT",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ monthKey: selectedBatch.monthKey, kwhPrice: price, usdRate })
-      });
-      const data = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        setKwhModalError(data.error ?? "Failed to save the kWh price.");
-        return;
-      }
-      setKwhModalOpen(false);
-      setKwhPriceMissing(false);
-      setKwhModalPrice("");
-      setKwhModalUsdRate("");
-      setBanner(`kWh price for ${selectedBatch.monthKey} saved. Posting the batch…`);
-      await approveAndPost({ skipConfirm: true });
-    } catch (error) {
-      setKwhModalError(error instanceof Error ? error.message : "Failed to save the kWh price.");
-    } finally {
-      setKwhModalSaving(false);
-    }
-  }
-
-  async function finalizeReview() {
-    if (!selectedBatch) return;
-    if (!allRowsDecided) {
-      setBanner("Please decide all entries before sending to employee.");
-      return;
-    }
-    const hasChanges = activeRows.some((row) => rowStates[row.id] === "changes_needed");
-    const missingNotes = activeRows.some(
-      (row) => rowStates[row.id] === "changes_needed" && !rowNotes[row.id]?.trim()
-    );
-    if (missingNotes) {
-      setBanner("Every row marked 'Fix needed' must include a manager note.");
-      return;
-    }
-    try {
-      const decisions = activeRows.map((row) => ({
-        rowId: row.id,
-        state: rowStates[row.id] ?? "approved",
-        note: rowNotes[row.id]?.trim() || undefined
-      }));
-      const response = await fetch(`/api/billing/batches/${batchId}/review`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ decisions })
-      });
-      const payload = (await response.json()) as { error?: string };
-      if (!response.ok) {
-        setBanner(payload.error ?? "Failed to submit review.");
-        return;
-      }
-      setSentToEmployee(true);
-      setBanner(hasChanges ? "Review sent to employee with required fixes." : "Review sent to employee.");
-    } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Unknown finalize error.");
-    }
-  }
-
-  if (!selectedBatch) {
+  if (notFound) {
     return (
       <AppShell
-        title="Batch Not Found"
-        subtitle="No approval batch matches this id"
+        title="Readings not found"
+        subtitle="No month of readings matches this address"
         navItems={managerNavItems}
+        appName="Station V2 - Manager"
+        activeHref="/manager/approvals"
       >
         <Link href="/manager/approvals" className="back-link">
-          ← Back to Approvals
+          &larr; Approvals
         </Link>
       </AppShell>
     );
   }
-  const canEdit = selectedBatch.status === "pending_review" && !sentToEmployee;
+
+  const batch = check?.batch ?? null;
+  const title = batch ? `${monthLabel(batch.monthKey)} — ${batch.regionName}` : "Readings";
+  const waiting = batch?.status === "pending_review";
+  const posted = batch?.status === "approved_posted";
+  const withEmployee = batch?.status === "changes_requested";
+  const rate = check?.dollarRate ?? 0;
+  const usd = (lbp: number) => formatUsd(lbpToUsd(lbp, rate));
+  const sendBackIds = Object.keys(sendBack);
+  const priceMissing = Boolean(check && waiting && check.kwhPrice === null);
+  const undecidedChanges = allRows.filter((row) => row.amountChange && !row.amountChange.decision).length;
+  const notReadyLines = allRows.filter((row) => row.notReady !== null).length;
+  const canPost =
+    waiting && !priceMissing && check?.blocking === 0 && sendBackIds.length === 0 && busy === null;
+
+  function open(row: CheckRow) {
+    if (openId === row.itemId) {
+      setOpenId(null);
+      return;
+    }
+    setOpenId(row.itemId);
+    setCounterDraft(String(row.newCounter));
+    setNoteDraft(sendBack[row.itemId] ?? "");
+  }
+
+  async function post<T>(url: string, body: unknown, method = "POST"): Promise<T> {
+    const response = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+    const payload = (await response.json().catch(() => ({}))) as T & { error?: string };
+    if (!response.ok) throw new Error(payload.error ?? "Something went wrong. Please try again.");
+    return payload;
+  }
+
+  async function run(what: NonNullable<typeof busy>, action: () => Promise<string | null>) {
+    setBusy(what);
+    setMessage(null);
+    try {
+      const done = await action();
+      await load();
+      if (done) setMessage({ tone: "ok", text: done });
+    } catch (error) {
+      setMessage({
+        tone: "error",
+        text: error instanceof Error ? error.message : "Something went wrong. Please try again."
+      });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  function saveReading(row: CheckRow) {
+    const newCounter = Number(counterDraft);
+    if (counterDraft.trim() === "" || !Number.isFinite(newCounter)) {
+      setMessage({ tone: "error", text: "Enter the counter as a number." });
+      return;
+    }
+    if (newCounter < row.previousCounter) {
+      setMessage({
+        tone: "error",
+        text: `The counter cannot be lower than last month's (${formatNumber(row.previousCounter, { maxDecimals: 2 })}).`
+      });
+      return;
+    }
+    void run("reading", async () => {
+      const answer = await post<{ changed: boolean; kwh: number }>(
+        `/api/billing/batches/${batchId}/readings`,
+        {
+          itemId: row.itemId,
+          newCounter
+        }
+      );
+      if (!answer.changed) return null;
+      setOpenId(null);
+      return `Reading of ${row.customerName} (${row.customerNumber}) corrected: ${formatKwh(row.kwh)} became ${formatKwh(answer.kwh)}.`;
+    });
+  }
+
+  function decideAmountChange(row: CheckRow, decision: "approved" | "rejected") {
+    void run("amount", async () => {
+      await post(`/api/billing/batches/${batchId}/fixed-amount-proposal`, { itemId: row.itemId, decision });
+      return decision === "approved"
+        ? `New monthly amount of ${row.customerName} approved: this bill uses it.`
+        : `Amount change of ${row.customerName} refused: the amount stays as it was.`;
+    });
+  }
+
+  function savePrice() {
+    if (!batch) return;
+    const kwhPrice = Number(priceDraft);
+    if (priceDraft.trim() === "" || !Number.isFinite(kwhPrice) || kwhPrice <= 0) {
+      setMessage({ tone: "error", text: "Enter the price of one kWh, in LBP." });
+      return;
+    }
+    const usdRate = rateDraft.trim() === "" ? rate : Number(rateDraft);
+    if (!Number.isFinite(usdRate) || usdRate <= 0) {
+      setMessage({ tone: "error", text: "Enter the dollar rate as a number, in LBP for 1 USD." });
+      return;
+    }
+    void run("price", async () => {
+      await post("/api/settings/pricing/kwh-tariff", { monthKey: batch.monthKey, kwhPrice, usdRate }, "PUT");
+      setPriceDraft("");
+      return `Price of ${monthLabel(batch.monthKey)} saved: ${formatLbp(kwhPrice)} for one kWh.`;
+    });
+  }
+
+  function postBills() {
+    if (!batch) return;
+    setConfirmingPost(false);
+    void run("post", async () => {
+      await post(`/api/billing/batches/${batchId}/approve`, undefined);
+      setOpenId(null);
+      return `The bills of ${title} are posted.`;
+    });
+  }
+
+  function sendToEmployee() {
+    void run("send", async () => {
+      await post(`/api/billing/batches/${batchId}/review`, {
+        // Every line gets an answer, as the employee's page expects: only the noted ones are to redo.
+        decisions: allRows.map((row) =>
+          sendBack[row.itemId] !== undefined
+            ? { rowId: row.itemId, state: "changes_needed", note: sendBack[row.itemId] }
+            : { rowId: row.itemId, state: "approved" }
+        )
+      });
+      setSendBack({});
+      setOpenId(null);
+      return "Sent back to the employee. The readings come back here once corrected.";
+    });
+  }
+
+  function totalsSub(last: (CheckTotals & { monthKey: string }) | null, text: (last: CheckTotals) => string) {
+    return last ? `${monthLabel(last.monthKey)}: ${text(last)}` : "No bills last month to compare with";
+  }
 
   return (
     <AppShell
-      title={`Review ${selectedBatch.monthKey} - ${selectedBatch.regionCode}`}
-      subtitle="Row-by-row manager validation"
+      title={title}
+      subtitle={
+        posted
+          ? "These bills are posted"
+          : withEmployee
+            ? "Back with the employee"
+            : "Check, then post the bills"
+      }
       navItems={managerNavItems}
+      appName="Station V2 - Manager"
+      activeHref="/manager/approvals"
     >
       <Link href="/manager/approvals" className="back-link">
-        ← Back to Approvals
+        &larr; Approvals
       </Link>
-      <div className="card">
-        <p className="muted" style={{ marginTop: 0 }}>
-          Submitted by {selectedBatch.submittedBy} at {selectedBatch.submittedAt}
-        </p>
-        <p className="muted" style={{ marginBottom: 0 }}>
-          Entries decided: {activeRows.filter((row) => Boolean(rowStates[row.id])).length}/{activeRows.length}
-        </p>
-      </div>
-      {sentToEmployee ? (
-        <div className="card row-approved">
-          <p style={{ marginTop: 0, marginBottom: 0, color: "var(--success)" }}>
-            Review was sent to employee successfully.
-          </p>
+
+      {loadError ? (
+        <div className="card row-needs-change" role="alert">
+          {loadError}
         </div>
-      ) : (
-        activeRows.map((row) => (
-          <div
-            className={`card ${rowStates[row.id] === "approved" ? "row-approved" : ""} ${rowStates[row.id] === "changes_needed" ? "row-needs-change" : ""}`}
-            key={row.id}
-            style={
-              rowStates[row.id] === "changes_needed"
-                ? { background: "#fff7ed", borderColor: "#fdba74" }
-                : undefined
-            }
-          >
-            {canEdit && rowStates[row.id] === "approved" && initialReviewStates[row.id] !== "approved" && (
-              <div className="card-actions-right" style={{ marginTop: 0 }}>
-                <button type="button" className="warning-btn" onClick={() => startModification(row.id)}>
-                  Modify
+      ) : null}
+      {!check && loading ? <div className="card">Loading...</div> : null}
+
+      {check && batch ? (
+        <div className={loading ? "glance-body is-loading" : "glance-body"}>
+          <div className="check-grid">
+            <SummaryTile
+              tone="money"
+              label={posted ? "Bills posted" : "Bills to post"}
+              value={check.totals.amount === null ? null : formatNumber(check.totals.bills)}
+              sub={totalsSub(check.lastMonth, (last) => plural(last.bills, "bill", "bills"))}
+            />
+            <SummaryTile
+              tone="energy"
+              label="Consumption billed"
+              value={kwhDigits(check.totals.kwh)}
+              unit="kWh"
+              small={changeLabel(check.totals.kwh, check.lastMonth?.kwh)}
+              sub={totalsSub(check.lastMonth, (last) => formatKwh(last.kwh))}
+            />
+            <SummaryTile
+              tone="money"
+              label="Total of the bills"
+              value={check.totals.amount === null ? null : formatNumber(lbpToUsd(check.totals.amount, rate))}
+              unit="USD"
+              small={
+                check.totals.amount === null
+                  ? undefined
+                  : [
+                      formatLbp(check.totals.amount),
+                      changeLabel(check.totals.amount, check.lastMonth?.amount)
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")
+              }
+              sub={totalsSub(check.lastMonth, (last) => (last.amount === null ? "—" : usd(last.amount)))}
+            />
+          </div>
+
+          {message ? (
+            <div
+              className={message.tone === "ok" ? "card row-approved" : "card row-needs-change"}
+              role={message.tone === "ok" ? "status" : "alert"}
+            >
+              {message.text}
+            </div>
+          ) : null}
+
+          {priceMissing ? (
+            <div className="card row-needs-change">
+              <p className="check-title">The price of one kWh is not set for {monthLabel(batch.monthKey)}</p>
+              <p className="muted check-text">
+                Without it the bills cannot be calculated. It is saved in the same place as Settings, Pricing.
+              </p>
+              <div className="check-form">
+                <label htmlFor="check-kwh-price">
+                  Price of one kWh (LBP)
+                  <input
+                    id="check-kwh-price"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    value={priceDraft}
+                    onChange={(event) => setPriceDraft(event.target.value)}
+                  />
+                </label>
+                <label htmlFor="check-usd-rate">
+                  Dollar rate of the month (LBP for 1 USD)
+                  <input
+                    id="check-usd-rate"
+                    type="number"
+                    inputMode="decimal"
+                    min="0"
+                    placeholder={formatNumber(rate)}
+                    value={rateDraft}
+                    onChange={(event) => setRateDraft(event.target.value)}
+                  />
+                </label>
+                <button type="button" className="success-btn" onClick={savePrice} disabled={busy !== null}>
+                  {busy === "price" ? "Saving..." : "Save the price"}
                 </button>
               </div>
-            )}
-            {canEdit &&
-              rowStates[row.id] === "changes_needed" &&
-              !pendingModificationRows[row.id] &&
-              initialReviewStates[row.id] !== "approved" && (
-                <div className="card-actions-right" style={{ marginTop: 0, display: "flex", gap: 8 }}>
+            </div>
+          ) : null}
+
+          {withEmployee ? (
+            <div className="card row-needs-change">
+              <p className="check-title">
+                Sent back to the employee{batch.reviewedAt ? ` on ${whenLabel(batch.reviewedAt)}` : ""}
+              </p>
+              <p className="muted check-text">
+                The lines to redo are listed below with your notes. Nothing can be posted until the readings
+                are sent again.
+              </p>
+            </div>
+          ) : null}
+
+          {posted ? (
+            <div className="card row-approved">
+              <p className="check-title">
+                Posted{batch.reviewedAt ? ` on ${whenLabel(batch.reviewedAt)}` : ""}: the bills are final
+              </p>
+              <p className="check-text">
+                <Link href={`/manager/bills?month=${batch.monthKey}&region=${batch.regionCode}`}>
+                  See the bills of {title} &rarr;
+                </Link>
+              </p>
+            </div>
+          ) : (
+            <div className="card">
+              <div className="check-head">
+                <div>
+                  <p className="check-title">
+                    {searching
+                      ? plural(rows.length, "line found", "lines found")
+                      : view === "look"
+                        ? withEmployee
+                          ? `${plural(toLookAt.length, "line", "lines")} sent back`
+                          : toLookAt.length === 0
+                            ? "Nothing unusual"
+                            : `${plural(toLookAt.length, "line", "lines")} to look at`
+                        : `All ${plural(check.lines, "line", "lines")}`}
+                    {searching || view === "look" ? (
+                      <span className="muted"> of {formatNumber(check.lines)}</span>
+                    ) : null}
+                  </p>
+                  <p className="muted check-text">
+                    {batch.submittedBy ? `Sent by ${batch.submittedBy}` : "Sent"}
+                    {batch.submittedAt ? ` on ${whenLabel(batch.submittedAt)}` : ""}. A line is listed when a
+                    customer consumed nothing, {check.rules.farTimes} times more or {check.rules.farTimes}{" "}
+                    times less than usual, or when an amount change is asked. The others need no action.
+                  </p>
+                </div>
+                <div className="check-tools">
+                  <div className="check-switch" role="group" aria-label="Lines shown">
+                    <button
+                      type="button"
+                      className={view === "look" ? "is-on" : ""}
+                      aria-pressed={view === "look"}
+                      onClick={() => setView("look")}
+                    >
+                      {withEmployee ? "Sent back" : "To look at"} ({formatNumber(toLookAt.length)})
+                    </button>
+                    <button
+                      type="button"
+                      className={view === "all" ? "is-on" : ""}
+                      aria-pressed={view === "all"}
+                      onClick={() => setView("all")}
+                    >
+                      All ({formatNumber(check.lines)})
+                    </button>
+                  </div>
+                  <input
+                    type="search"
+                    aria-label="Find a customer"
+                    placeholder="Find a customer"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                  />
+                </div>
+              </div>
+
+              {rows.length === 0 ? (
+                <p className="muted glance-quiet">
+                  {searching
+                    ? "No line matches this customer."
+                    : "No reading is unusual this month. The bills can be posted."}
+                </p>
+              ) : (
+                <div className="list-table-wrap">
+                  <table className="check-table">
+                    <thead>
+                      <tr>
+                        <th>Customer</th>
+                        <th className="num">kWh last month</th>
+                        <th className="num">kWh this month</th>
+                        <th className="num">Bill</th>
+                        <th className="list-wide" aria-label="Open" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {shown.map((row) => {
+                        const isOpen = openId === row.itemId;
+                        const marked = sendBack[row.itemId] !== undefined;
+                        const draftCounter = Number(counterDraft);
+                        const draftKwh =
+                          counterDraft.trim() !== "" && Number.isFinite(draftCounter)
+                            ? draftCounter - row.previousCounter
+                            : null;
+                        return (
+                          <Fragment key={row.itemId}>
+                            <tr className={isOpen ? "check-row is-open" : "check-row"}>
+                              <td>
+                                <button
+                                  type="button"
+                                  className="link-btn check-name"
+                                  aria-expanded={isOpen}
+                                  onClick={() => open(row)}
+                                >
+                                  {row.customerName}
+                                </button>{" "}
+                                <span className="muted">{row.customerNumber}</span>
+                                {row.flags.map((flag) => (
+                                  <span
+                                    key={flag}
+                                    className={
+                                      flag === "sent_back" ||
+                                      (flag === "amount_change" && row.amountChange?.decision)
+                                        ? "check-why is-quiet"
+                                        : "check-why"
+                                    }
+                                  >
+                                    {whyOf(row, flag)}
+                                  </span>
+                                ))}
+                                {marked ? <span className="check-why is-quiet">To send back</span> : null}
+                              </td>
+                              <td className="num">
+                                {!row.hasMeter || row.lastMonthKwh === null ? (
+                                  <span className="muted">—</span>
+                                ) : (
+                                  kwhDigits(row.lastMonthKwh)
+                                )}
+                              </td>
+                              <td className="num">
+                                {row.hasMeter ? (
+                                  <strong>{kwhDigits(row.kwh)}</strong>
+                                ) : (
+                                  <span className="muted">Set amount</span>
+                                )}
+                              </td>
+                              <td className="num">
+                                {row.isFree ? (
+                                  <span className="muted">Free</span>
+                                ) : row.amount === null ? (
+                                  <span className="muted">—</span>
+                                ) : (
+                                  <Money lbp={row.amount} rate={rate} />
+                                )}
+                              </td>
+                              <td className="num list-wide">
+                                <button type="button" className="quiet-btn" onClick={() => open(row)}>
+                                  {isOpen ? "Close" : "Look"}
+                                </button>
+                              </td>
+                            </tr>
+                            {isOpen ? (
+                              <tr className="check-detail">
+                                <td colSpan={5}>
+                                  <div className="check-panel">
+                                    {row.photo ? (
+                                      // eslint-disable-next-line @next/next/no-img-element
+                                      <img
+                                        className="check-photo"
+                                        src={row.photo}
+                                        alt={`Meter of ${row.customerName}`}
+                                        title="Open the photo"
+                                        onClick={() => setPhoto(row.photo)}
+                                      />
+                                    ) : null}
+                                    <div className="check-panel-body">
+                                      {row.hasMeter ? (
+                                        <p className="check-text">
+                                          Counter last month{" "}
+                                          <strong>
+                                            {formatNumber(row.previousCounter, { maxDecimals: 2 })}
+                                          </strong>
+                                          , counter read{" "}
+                                          <strong>{formatNumber(row.newCounter, { maxDecimals: 2 })}</strong>:{" "}
+                                          {formatKwh(row.kwh)}.{" "}
+                                          {row.usualKwh === null
+                                            ? "First bill of this customer: nothing to compare with."
+                                            : `Usual: ${formatKwh(row.usualKwh)}, the middle of the last ${check.rules.usualMonths} months.`}
+                                          {row.amount !== null && !row.isFree
+                                            ? ` Bill: ${usd(row.amount)} (${formatLbp(row.amount)}).`
+                                            : ""}
+                                          {row.lastMonthAmount !== null && !row.isFree
+                                            ? ` Bill of last month: ${usd(row.lastMonthAmount)}.`
+                                            : ""}
+                                        </p>
+                                      ) : (
+                                        <p className="check-text">
+                                          This customer pays a set amount every month: no meter is read.
+                                          {row.lastMonthAmount !== null
+                                            ? ` Bill of last month: ${usd(row.lastMonthAmount)}.`
+                                            : ""}
+                                        </p>
+                                      )}
+                                      {row.isFree || row.isMonitor ? (
+                                        <p className="muted check-text">
+                                          {row.isMonitor ? "Monitor meter" : "Free customer"}: never charged,
+                                          so never listed as unusual.
+                                        </p>
+                                      ) : null}
+                                      {row.sentBackNote !== null ? (
+                                        <p className="check-text">
+                                          Your note when you sent it back: {row.sentBackNote || "—"}
+                                          {row.employeeChange ? (
+                                            <>
+                                              <br />
+                                              Changed by the employee since: {row.employeeChange}
+                                            </>
+                                          ) : null}
+                                        </p>
+                                      ) : null}
+                                      {row.notReady ? (
+                                        <p className="check-text check-danger">
+                                          {row.notReady}. Set it on the customer&apos;s page, then open this
+                                          check again: the bills cannot be posted before.
+                                        </p>
+                                      ) : null}
+
+                                      {row.amountChange ? (
+                                        <div className="check-block">
+                                          <p className="check-text">
+                                            {row.amountChange.decision ? (
+                                              "The employee asked for a monthly amount of "
+                                            ) : (
+                                              <>
+                                                The employee asks to change the monthly amount from{" "}
+                                                <strong>{usd(row.amountChange.current)}</strong> (
+                                                {formatLbp(row.amountChange.current)}) to{" "}
+                                              </>
+                                            )}
+                                            <strong>{usd(row.amountChange.proposed)}</strong> (
+                                            {formatLbp(row.amountChange.proposed)}).
+                                            {row.amountChange.note ? ` Reason: ${row.amountChange.note}` : ""}
+                                          </p>
+                                          {row.amountChange.decision ? (
+                                            <p className="muted check-text">
+                                              {row.amountChange.decision === "approved"
+                                                ? "You approved it: the customer's amount is updated and this bill uses it."
+                                                : "You refused it: the customer's amount stays as it was."}
+                                            </p>
+                                          ) : waiting ? (
+                                            <div className="check-actions">
+                                              <button
+                                                type="button"
+                                                className="success-btn"
+                                                disabled={busy !== null}
+                                                onClick={() => decideAmountChange(row, "approved")}
+                                              >
+                                                Approve the new amount
+                                              </button>
+                                              <button
+                                                type="button"
+                                                className="quiet-btn"
+                                                disabled={busy !== null}
+                                                onClick={() => decideAmountChange(row, "rejected")}
+                                              >
+                                                Refuse
+                                              </button>
+                                            </div>
+                                          ) : null}
+                                        </div>
+                                      ) : null}
+
+                                      {waiting && row.hasMeter ? (
+                                        <div className="check-block">
+                                          <div className="check-form">
+                                            <label htmlFor={`check-counter-${row.itemId}`}>
+                                              Wrong reading? Correct the counter
+                                              <input
+                                                id={`check-counter-${row.itemId}`}
+                                                type="number"
+                                                inputMode="decimal"
+                                                min={row.previousCounter}
+                                                value={counterDraft}
+                                                onChange={(event) => setCounterDraft(event.target.value)}
+                                              />
+                                            </label>
+                                            <button
+                                              type="button"
+                                              className="success-btn"
+                                              disabled={busy !== null || draftCounter === row.newCounter}
+                                              onClick={() => saveReading(row)}
+                                            >
+                                              {busy === "reading" ? "Saving..." : "Save the correction"}
+                                            </button>
+                                          </div>
+                                          {draftKwh !== null && draftCounter !== row.newCounter ? (
+                                            <p
+                                              className={
+                                                draftKwh < 0 ? "check-text check-danger" : "muted check-text"
+                                              }
+                                            >
+                                              {draftKwh < 0
+                                                ? "Lower than last month's counter."
+                                                : `That makes ${formatKwh(draftKwh)} instead of ${formatKwh(row.kwh)}. The bill is recalculated with the same rule.`}
+                                            </p>
+                                          ) : null}
+                                        </div>
+                                      ) : null}
+
+                                      {waiting ? (
+                                        <div className="check-block">
+                                          <div className="check-form">
+                                            <label htmlFor={`check-note-${row.itemId}`}>
+                                              Or ask the employee to redo this line
+                                              <input
+                                                id={`check-note-${row.itemId}`}
+                                                type="text"
+                                                maxLength={300}
+                                                placeholder="What should be checked?"
+                                                value={noteDraft}
+                                                onChange={(event) => setNoteDraft(event.target.value)}
+                                              />
+                                            </label>
+                                            <button
+                                              type="button"
+                                              className="quiet-btn"
+                                              disabled={busy !== null || noteDraft.trim() === ""}
+                                              onClick={() => {
+                                                setSendBack((current) => ({
+                                                  ...current,
+                                                  [row.itemId]: noteDraft.trim()
+                                                }));
+                                                setOpenId(null);
+                                              }}
+                                            >
+                                              {marked ? "Change the note" : "Add to the lines to send back"}
+                                            </button>
+                                            {marked ? (
+                                              <button
+                                                type="button"
+                                                className="quiet-btn"
+                                                disabled={busy !== null}
+                                                onClick={() => {
+                                                  setSendBack((current) => {
+                                                    const next = { ...current };
+                                                    delete next[row.itemId];
+                                                    return next;
+                                                  });
+                                                  setNoteDraft("");
+                                                }}
+                                              >
+                                                Do not send back
+                                              </button>
+                                            ) : null}
+                                          </div>
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  </div>
+                                </td>
+                              </tr>
+                            ) : null}
+                          </Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              <ShowAll hidden={hidden} total={rows.length} onShowAll={showAll} />
+            </div>
+          )}
+
+          {waiting ? (
+            <div className="card check-post">
+              <p className="check-title">Post the bills of {title}</p>
+              <p className="check-text">
+                {check.totals.amount === null ? (
+                  "The total shows here once the price of one kWh is set."
+                ) : (
+                  <>
+                    {plural(check.totals.bills, "bill", "bills")} for{" "}
+                    <strong>{usd(check.totals.amount)}</strong> ({formatLbp(check.totals.amount)}).{" "}
+                    {check.lastMonth
+                      ? `${monthLabel(check.lastMonth.monthKey)} was ${plural(check.lastMonth.bills, "bill", "bills")} for ${usd(check.lastMonth.amount)}.`
+                      : "There are no bills last month to compare with."}
+                  </>
+                )}
+              </p>
+              {priceMissing || undecidedChanges > 0 || notReadyLines > 0 || sendBackIds.length > 0 ? (
+                <ul className="check-stops">
+                  {priceMissing ? <li>Set the price of one kWh first, at the top of this page.</li> : null}
+                  {undecidedChanges > 0 ? (
+                    <li>
+                      {plural(undecidedChanges, "amount change is", "amount changes are")} waiting for your
+                      answer.
+                    </li>
+                  ) : null}
+                  {notReadyLines > 0 ? (
+                    <li>{plural(notReadyLines, "bill", "bills")} cannot be made yet: see the first lines.</li>
+                  ) : null}
+                  {sendBackIds.length > 0 ? (
+                    <li>
+                      {plural(sendBackIds.length, "line is", "lines are")} marked to send back. Use the second
+                      button, or remove the mark to post now.
+                    </li>
+                  ) : null}
+                </ul>
+              ) : null}
+              {confirmingPost ? (
+                <div className="check-actions">
+                  <span>Posting writes the final bills. It cannot be undone.</span>
+                  <button type="button" className="success-btn" disabled={busy !== null} onClick={postBills}>
+                    Yes, post the bills
+                  </button>
+                  <button
+                    type="button"
+                    className="quiet-btn"
+                    disabled={busy !== null}
+                    onClick={() => setConfirmingPost(false)}
+                  >
+                    Not yet
+                  </button>
+                </div>
+              ) : (
+                <div className="check-actions">
                   <button
                     type="button"
                     className="success-btn"
-                    onClick={() => {
-                      setRowStates((prev) => ({ ...prev, [row.id]: "approved" }));
-                      setBanner("");
-                    }}
-                    title="Accept the employee's fix for this row"
+                    disabled={!canPost}
+                    onClick={() => setConfirmingPost(true)}
                   >
-                    Approve
+                    {busy === "post" ? "Posting..." : "Post the bills"}
                   </button>
-                  <button type="button" className="warning-btn" onClick={() => startModification(row.id)}>
-                    Modify
-                  </button>
-                </div>
-              )}
-            <p style={{ marginTop: 0 }}>
-              <strong>
-                {row.customerName} ({row.customerNumber})
-              </strong>
-            </p>
-            {billingTypeNeedsMeterReading(row.billingType) ? (
-              <>
-                <p className="muted">Previous counter: {row.previousCounter}</p>
-                <p className="muted">Current counter: {row.newCounter ?? "-"}</p>
-              </>
-            ) : row.billingType === "fixed-monthly" ? (
-              <p className="muted">
-                Flat monthly charge — billed the customer&apos;s set amount:{" "}
-                <strong>
-                  {formatLbp(fixProposalByRowId[row.id]?.currentAmount ?? row.fixedMonthlyAmount ?? 0)}
-                </strong>
-              </p>
-            ) : (
-              <p className="muted">
-                Flat monthly charge ({row.billingType}) — no meter reading; billed the customer&apos;s set
-                monthly amount.
-              </p>
-            )}
-            {fixProposalByRowId[row.id] ? (
-              <div
-                className="card"
-                style={{ marginTop: 6, marginBottom: 6, background: "#fff7ed", borderColor: "#fdba74" }}
-              >
-                <p style={{ marginTop: 0, marginBottom: 4 }}>
-                  <strong>Employee proposes a fixed-monthly correction</strong>
-                </p>
-                <p className="muted" style={{ margin: "0 0 4px" }}>
-                  {formatLbp(fixProposalByRowId[row.id].currentAmount)} →{" "}
-                  {formatLbp(fixProposalByRowId[row.id].proposedAmount)}
-                </p>
-                {fixProposalByRowId[row.id].note ? (
-                  <p className="muted" style={{ margin: "0 0 4px" }}>
-                    Reason: {fixProposalByRowId[row.id].note}
-                  </p>
-                ) : null}
-                {fixProposalByRowId[row.id].decision === "approved" ? (
-                  <p style={{ margin: 0, color: "var(--success)" }}>
-                    Approved — customer&apos;s amount updated to{" "}
-                    {formatLbp(fixProposalByRowId[row.id].proposedAmount)}. This bill will use it.
-                  </p>
-                ) : fixProposalByRowId[row.id].decision === "rejected" ? (
-                  <p style={{ margin: 0, color: "var(--danger)" }}>
-                    Rejected — customer&apos;s amount stays at{" "}
-                    {formatLbp(fixProposalByRowId[row.id].currentAmount)}.
-                  </p>
-                ) : selectedBatch.status === "pending_review" ||
-                  selectedBatch.status === "changes_requested" ? (
-                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
-                    <button
-                      type="button"
-                      className="success-btn"
-                      disabled={fixProposalBusyRowId === row.id}
-                      onClick={() => decideFixProposal(row.id, "approved")}
-                    >
-                      Approve change
-                    </button>
-                    <button
-                      type="button"
-                      className="danger-btn"
-                      disabled={fixProposalBusyRowId === row.id}
-                      onClick={() => decideFixProposal(row.id, "rejected")}
-                    >
-                      Reject change
-                    </button>
-                  </div>
-                ) : (
-                  <p className="muted" style={{ margin: 0 }}>
-                    Not decided.
-                  </p>
-                )}
-              </div>
-            ) : null}
-            {employeeChangeSummaryByRowId[row.id] ? (
-              <p className="muted" style={{ marginTop: 0, marginBottom: 6 }}>
-                Employee modifications: {employeeChangeSummaryByRowId[row.id]}
-              </p>
-            ) : selectedBatch.status === "pending_review" &&
-              initialReviewStates[row.id] === "changes_needed" ? (
-              <p className="muted" style={{ marginTop: 0, marginBottom: 6 }}>
-                Employee modifications: re-submitted after previous manager note (legacy details unavailable
-                for this cycle).
-              </p>
-            ) : null}
-            {billingTypeNeedsMeterReading(row.billingType) && (
-              <p className="muted" style={{ marginBottom: 6 }}>
-                Counter image:
-              </p>
-            )}
-            {billingTypeNeedsMeterReading(row.billingType) && row.counterImageName ? (
-              <div
-                style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8, flexWrap: "wrap" }}
-              >
-                {toImageHref(row.counterImageName) ? (
-                  <>
-                    <img
-                      src={toImageHref(row.counterImageName)}
-                      alt={`Counter ${row.customerNumber}`}
-                      title="Click to preview"
-                      onClick={() => setImageModalSrc(toImageHref(row.counterImageName))}
-                      style={{
-                        width: 160,
-                        height: "auto",
-                        borderRadius: 6,
-                        border: "1px solid #d1d5db",
-                        cursor: "pointer"
-                      }}
-                    />
-                  </>
-                ) : (
-                  <p className="muted" style={{ margin: 0 }}>
-                    Image unavailable in this batch row.
-                  </p>
-                )}
-              </div>
-            ) : null}
-            {canEdit && !rowStates[row.id] && !pendingModificationRows[row.id] ? (
-              <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
-                <button
-                  className="success-btn"
-                  type="button"
-                  onClick={() => setRowStates((prev) => ({ ...prev, [row.id]: "approved" }))}
-                >
-                  Approve
-                </button>
-                <button className="warning-btn" type="button" onClick={() => startModification(row.id)}>
-                  Modify
-                </button>
-              </div>
-            ) : null}
-            {canEdit && pendingModificationRows[row.id] && (
-              <div className="card" style={{ marginTop: 8 }}>
-                <label style={{ display: "block", marginTop: 0 }}>
-                  Manager note
-                  <input
-                    value={rowNotes[row.id] ?? ""}
-                    onChange={(e) => setRowNotes((prev) => ({ ...prev, [row.id]: e.target.value }))}
-                    placeholder="Required: describe what needs to be fixed"
-                  />
-                </label>
-                <div className="card-actions-right" style={{ marginTop: 8 }}>
-                  <button type="button" onClick={() => cancelModification(row.id)}>
-                    Cancel
-                  </button>{" "}
-                  {(rowNotes[row.id] ?? "").trim() !== (modificationStartNotes[row.id] ?? "").trim() ? (
+                  {sendBackIds.length > 0 ? (
                     <button
                       type="button"
                       className="warning-btn"
-                      onClick={() => validateModification(row.id)}
+                      disabled={busy !== null}
+                      onClick={sendToEmployee}
                     >
-                      Validate Modification
+                      {busy === "send"
+                        ? "Sending..."
+                        : `Send ${plural(sendBackIds.length, "line", "lines")} back to the employee`}
                     </button>
-                  ) : (
-                    <button
-                      type="button"
-                      className="success-btn"
-                      onClick={() => cancelNoteAndValidate(row.id)}
-                    >
-                      Cancel Note and Validate
-                    </button>
-                  )}
+                  ) : null}
                 </div>
-              </div>
-            )}
-            {rowStates[row.id] === "changes_needed" && !pendingModificationRows[row.id] && (
-              <div className="card" style={{ marginTop: 8 }}>
-                <p className="muted" style={{ marginTop: 0, marginBottom: 4 }}>
-                  Previous manager note
-                </p>
-                <p style={{ marginTop: 0 }}>{rowNotes[row.id] ?? "-"}</p>
-              </div>
-            )}
-            {rowStates[row.id] === "approved" && (
-              <div className="card" style={{ marginTop: 8 }}>
-                <span className="notify-chip">Approved ✓</span>
-              </div>
-            )}
-          </div>
-        ))
-      )}
-      <div className="card">
-        {canEdit ? (
-          <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              type="button"
-              className="success-btn"
-              onClick={() => approveAndPost()}
-              disabled={!allApproved || hasUndecidedFixProposal || zeroAmountFixedRows.length > 0 || posting}
-              title={
-                !allApproved
-                  ? "Mark every row Approved first"
-                  : hasUndecidedFixProposal
-                    ? "Decide every proposed fixed-monthly correction first"
-                    : zeroAmountFixedRows.length > 0
-                      ? "Some fixed-monthly customers have no amount set"
-                      : "Write the final bills for this batch"
-              }
-            >
-              {posting ? "Posting…" : "Approve & Post Batch"}
-            </button>
-            <button
-              type="button"
-              onClick={finalizeReview}
-              disabled={!allRowsDecided || !hasChangesNeeded || posting}
-              title={
-                !allRowsDecided
-                  ? "Decide every row first"
-                  : !hasChangesNeeded
-                    ? "No rows are marked for changes — use Approve & Post instead"
-                    : "Send the flagged rows back to the employee to fix"
-              }
-            >
-              Send to Employee
-            </button>
-            {kwhPriceMissing && (
-              <button
-                type="button"
-                className="success-btn"
-                onClick={() => {
-                  setKwhModalPrice("");
-                  setKwhModalUsdRate(stationDollarRate ? String(stationDollarRate) : "");
-                  setKwhModalError("");
-                  setKwhModalOpen(true);
-                }}
-              >
-                Set kWh price for {selectedBatch.monthKey}
-              </button>
-            )}
-          </div>
-        ) : (
-          <p className="muted" style={{ margin: 0 }}>
-            {selectedBatch.status === "approved_posted"
-              ? "This batch is approved and posted. The final bills have been written."
-              : "This batch was already sent to the employee. Review is read-only."}
-          </p>
-        )}
-        {banner && <p>{banner}</p>}
-      </div>
-      {kwhModalOpen && (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Set month pricing">
-          <div className="modal-card">
-            <div className="row-between">
-              <h3 style={{ margin: 0 }}>Set month pricing — {selectedBatch.monthKey}</h3>
-              <button type="button" onClick={() => setKwhModalOpen(false)} disabled={kwhModalSaving}>
-                X
-              </button>
+              )}
             </div>
-            <p className="muted" style={{ marginTop: 8 }}>
-              This month has no kWh price yet. Set it here to post the batch without leaving this review — it
-              saves to the same place as Settings → Pricing.
-            </p>
-            <label style={{ display: "block", marginTop: 8 }}>
-              Price per kWh (LBP)
-              <input
-                type="number"
-                value={kwhModalPrice}
-                onChange={(e) => setKwhModalPrice(e.target.value)}
-                placeholder="e.g. 54335"
-                autoFocus
-              />
-            </label>
-            <label style={{ display: "block", marginTop: 8 }}>
-              USD rate (LBP per 1 USD) — optional, for the printed bill
-              <input
-                type="number"
-                value={kwhModalUsdRate}
-                onChange={(e) => setKwhModalUsdRate(e.target.value)}
-                placeholder="e.g. 89700"
-              />
-            </label>
-            {kwhModalError && <p style={{ color: "var(--danger)" }}>{kwhModalError}</p>}
-            <div className="card-actions-right" style={{ marginTop: 12 }}>
-              <button type="button" onClick={() => setKwhModalOpen(false)} disabled={kwhModalSaving}>
-                Cancel
-              </button>{" "}
-              <button
-                type="button"
-                className="success-btn"
-                onClick={saveKwhPriceAndPost}
-                disabled={kwhModalSaving}
-              >
-                {kwhModalSaving ? "Saving…" : "Save Price & Post Batch"}
-              </button>
-            </div>
-            <p className="muted" style={{ marginTop: 10, marginBottom: 0 }}>
-              <Link href="/manager/settings/pricing">Open the full pricing page</Link>
-            </p>
-          </div>
+          ) : null}
         </div>
-      )}
-      {imageModalSrc ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Counter image preview">
-          <div className="modal-card">
+      ) : null}
+
+      {photo ? (
+        <div
+          className="modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Meter photo"
+          onClick={() => setPhoto("")}
+        >
+          <div className="modal-card" onClick={(event) => event.stopPropagation()}>
             <div className="row-between">
-              <h3 style={{ margin: 0 }}>Counter image</h3>
-              <button type="button" onClick={() => setImageModalSrc("")}>
-                X
+              <h3 style={{ margin: 0 }}>Meter photo</h3>
+              <button type="button" className="quiet-btn" onClick={() => setPhoto("")}>
+                Close
               </button>
             </div>
-            <img src={imageModalSrc} alt="Counter full preview" style={{ width: "100%", height: "auto" }} />
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photo} alt="Meter" style={{ width: "100%", height: "auto", marginTop: 12 }} />
           </div>
         </div>
       ) : null}

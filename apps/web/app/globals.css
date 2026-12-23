@@ -2141,3 +2141,256 @@ a.glance-tile.is-link:focus-visible {
     display: none;
   }
 }
+
+/* ---------- Manager check before the bills are posted ----------
+   Only the unusual readings are listed. A line opens under itself to show the
+   meter photo, correct the counter or send the line back. */
+
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.check-title {
+  margin: 0 0 4px;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.check-title .muted {
+  font-weight: 500;
+}
+
+.check-text {
+  margin: 0 0 8px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.check-danger {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+
+.check-head > div:first-child {
+  flex: 1 1 320px;
+  max-width: 640px;
+}
+
+.check-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.check-tools input {
+  width: 11rem;
+}
+
+.check-switch {
+  display: inline-flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.check-switch button {
+  border: none;
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--text-muted);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.check-switch button + button {
+  border-left: 1px solid var(--border-strong);
+}
+
+.check-switch button.is-on {
+  background: var(--accent-muted);
+  color: var(--accent);
+}
+
+.check-table td {
+  vertical-align: top;
+}
+
+.check-row.is-open td {
+  border-bottom-color: transparent;
+  background: var(--surface-2);
+}
+
+.check-name {
+  margin: 0;
+  font-size: inherit;
+  text-align: left;
+}
+
+.check-why {
+  display: block;
+  margin-top: 2px;
+  color: var(--warning);
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.check-why.is-quiet {
+  color: var(--text-muted);
+}
+
+.check-detail > td {
+  padding-top: 0;
+  background: var(--surface-2);
+}
+
+.check-panel {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 4px 0 8px;
+}
+
+.check-photo {
+  width: 200px;
+  max-width: 100%;
+  height: auto;
+  align-self: flex-start;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: zoom-in;
+}
+
+.check-panel-body {
+  flex: 1 1 280px;
+  min-width: 0;
+}
+
+.check-block {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.check-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.check-form label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.check-form input[type="text"] {
+  width: min(22rem, 70vw);
+}
+
+.check-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8125rem;
+}
+
+.check-stops {
+  margin: 0 0 10px;
+  padding-left: 18px;
+  color: var(--danger);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.check-post .check-actions button {
+  min-height: 40px;
+}
+
+@media (max-width: 640px) {
+  /* Two small tiles side by side, the total of the bills full width under them. */
+  .check-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .check-grid > :last-child {
+    grid-column: 1 / -1;
+  }
+
+  .check-grid .glance-tile {
+    padding: 12px;
+  }
+
+  /* The exact LBP amount is in the opened line: the table keeps the dollars only. */
+  .check-table .list-lbp {
+    display: none;
+  }
+
+  .check-table th,
+  .check-table td {
+    padding: 8px 4px;
+  }
+
+  .check-detail > td {
+    padding: 0 4px 8px;
+  }
+
+  .check-tools,
+  .check-tools input {
+    width: 100%;
+  }
+
+  .check-switch {
+    width: 100%;
+  }
+
+  .check-switch button {
+    flex: 1 1 0;
+  }
+
+  .check-photo {
+    width: 100%;
+  }
+}
+
+.check-queue {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.check-queue .check-text {
+  margin-bottom: 0;
+}
+
+/* A button for the second choice: outlined, so the main action stands out. */
+button.quiet-btn {
+  border-color: var(--border-strong);
+  background: transparent;
+  color: var(--text);
+}
+
+button.quiet-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+}
