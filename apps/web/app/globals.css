@@ -1955,3 +1955,59 @@ input::placeholder {
     grid-template-columns: 1fr;
   }
 }
+
+/* ---- dollars next to LBP ---- */
+
+/* Today page: the dollar figure, then the exact LBP amount under it. */
+.today-money {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.today-row-value.today-money {
+  align-items: flex-end;
+  text-align: right;
+}
+
+.today-lbp {
+  color: var(--text-subtle);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  letter-spacing: 0;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Manager home: the LBP amount under a money tile's dollar figure. */
+.glance-tile-lbp {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+/* "1 USD = 87 000 LBP", with its Change button and the small form behind it. */
+.dollar-rate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  color: var(--text-muted);
+  font-size: 0.875rem;
+}
+
+.dollar-rate strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.dollar-rate.is-editing input {
+  width: 9rem;
+}
+
+.dollar-rate-error {
+  flex-basis: 100%;
+  color: var(--danger);
+}

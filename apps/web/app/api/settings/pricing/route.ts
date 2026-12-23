@@ -1,3 +1,4 @@
+import { readDollarRate } from "../../../../lib/settings/dollar-rate-store";
 import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
@@ -28,6 +29,7 @@ export async function GET() {
     if (settingsError) return NextResponse.json({ error: settingsError.message }, { status: 500 });
 
     return NextResponse.json({
+      dollarRate: (await readDollarRate(supabase)).rate,
       rounding: {
         enabled: Boolean(settings?.rounding_enabled),
         step: settings?.rounding_step != null ? Number(settings.rounding_step) : 1000

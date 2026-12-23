@@ -87,6 +87,7 @@ Core tables (see [`db/schema.sql`](db/schema.sql)):
 - `payments` — cash/other payments applied against bills
 - `qr_collection_logs` — collector scan → employee validation handoff. Confirming a log goes through `validate_qr_collection()`: the payment and the log's status change together or not at all, and dollars are converted at that month's `monthly_kwh_tariffs.usd_rate`
 - `generator_monthly_readings` — generator kWh output per month/region, used for loss analysis
+- `billing_settings` — one row: bill rounding, and `dollar_rate` (LBP for 1 USD, 87 000 to start with). The dollar rate only shows amounts in dollars on the manager home and the Today page, and measures the "bill above 1 000 USD" alert; manager and employee can change it. No bill or payment is calculated with it: a printed bill's USD line and a collector's dollars use the month's own `monthly_kwh_tariffs.usd_rate`
 
 `amp-only` and `both` billing types now exist in `billing_types` seed data alongside `metered`/`fixed-monthly`, matching V1's five categories (`free` is the separate `customers.is_free_customer` flag). The employee entry UI still only exposes `metered`/`fixed-monthly` today — extending it to the other two is a fast-follow, not done in this pass.
 

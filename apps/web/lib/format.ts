@@ -20,6 +20,26 @@ export function formatLbp(value: number | null | undefined): string {
   return `${formatNumber(value)} LBP`;
 }
 
+/** LBP into dollars at a rate (LBP for 1 USD). 0 when the rate cannot be used. */
+export function lbpToUsd(lbp: number | null | undefined, rate: number): number {
+  const n = Number.isFinite(Number(lbp)) ? Number(lbp) : 0;
+  return rate > 0 ? n / rate : 0;
+}
+
+/**
+ * Dollars for reading at a glance: whole dollars from 100 up, cents below.
+ * usdDigits(1366.4) -> "1 366", usdDigits(34.5) -> "34.5".
+ */
+export function usdDigits(value: number | null | undefined): string {
+  const n = Number.isFinite(Number(value)) ? Number(value) : 0;
+  return formatNumber(n, { maxDecimals: Math.abs(n) < 100 ? 2 : 0 });
+}
+
+/** Dollars with their unit: 1366.4 -> "1 366 USD". */
+export function formatUsd(value: number | null | undefined): string {
+  return `${usdDigits(value)} USD`;
+}
+
 /** Energy: 5443.2 -> "5 443.2 kWh" (one decimal, trailing zero dropped). */
 export function formatKwh(value: number | null | undefined): string {
   return `${formatNumber(value, { maxDecimals: 1 })} kWh`;

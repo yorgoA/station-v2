@@ -59,7 +59,7 @@ export type TodayLateBillCustomer = {
   regionName: string;
   /** Still owed on this customer's late large bills, in LBP. */
   remaining: number;
-  /** The same in dollars, each bill at its own month's rate. */
+  /** The same in dollars, at the station's dollar rate. */
   remainingUsd: number;
   billCount: number;
   /** Month of the oldest of those bills. */
@@ -69,12 +69,10 @@ export type TodayLateBillCustomer = {
 };
 
 export type TodayLateLargeBills = {
-  /** A bill is "large" above this many dollars. */
+  /** A bill is "large" above this many dollars, at the station's dollar rate. */
   thresholdUsd: number;
   /** A bill is late once this day of the month has passed after its posting. */
   dueDay: number;
-  /** False when bills exist but no dollar rate is saved, so none can be measured. */
-  checked: boolean;
   /** Largest amount first. */
   customers: TodayLateBillCustomer[];
   remaining: number;
@@ -84,7 +82,6 @@ export type TodayLateLargeBills = {
 /** What an alert is about, so a page that can act on it knows where to send the person. */
 export type TodayAlertKind =
   | "large-bills"
-  | "large-bills-unchecked"
   | "approval-waiting"
   | "price-missing"
   | "sent-back"
@@ -103,6 +100,8 @@ export type TodaySummary = {
   generatedAt: string;
   /** The station's current calendar day, "YYYY-MM-DD". */
   todayKey: string;
+  /** LBP for 1 USD: the station's dollar rate, for showing amounts in dollars. */
+  dollarRate: number;
   cash: TodayCash;
   bills: TodayBills;
   lateLargeBills: TodayLateLargeBills;
