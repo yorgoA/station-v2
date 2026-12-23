@@ -405,6 +405,31 @@ table,
   color: var(--danger);
 }
 
+/* "All apps": back to the portal. Sits just above Logout, at the bottom of the sidebar. */
+.portal-link {
+  margin-top: auto;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.portal-link:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.portal-link + .logout-btn {
+  margin-top: 8px;
+}
+
 .content {
   padding: 24px 28px 40px;
   min-width: 0;
@@ -656,6 +681,18 @@ button.notify-chip:hover {
 .app-shell.sidebar-collapsed .sidebar {
   padding-left: 8px;
   padding-right: 8px;
+}
+
+.app-shell.sidebar-collapsed .portal-link {
+  justify-content: center;
+  width: 40px;
+  padding: 10px 0;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+.app-shell.sidebar-collapsed .portal-link + .logout-btn {
+  margin-top: 8px;
 }
 
 .app-shell.sidebar-collapsed .logout-btn {
@@ -1587,6 +1624,13 @@ input::placeholder {
 .today-footer {
   padding: 8px 0 4px;
   text-align: center;
+}
+
+a.today-signout {
+  display: inline-flex;
+  align-items: center;
+  border-radius: var(--radius);
+  text-decoration: none;
 }
 
 .today-signout {

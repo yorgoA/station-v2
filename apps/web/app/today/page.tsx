@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { homePathForRole } from "../../lib/auth/role-home";
-import { portalHere, portalLogoutUrl } from "../../lib/portal";
+import { portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import type { TodayResponse } from "../../lib/types/today";
 import { TodayView } from "./today-view";
@@ -125,6 +125,10 @@ export default function TodayPage() {
     );
   }
 
+  // The figures are loaded in the browser, so this is only ever read there.
+  const portal = portalHere();
+  const allAppsHref = portal ? portalHomeUrl(portal) : null;
+
   return (
     <TodayView
       data={data}
@@ -132,6 +136,7 @@ export default function TodayPage() {
       refreshError={refreshError}
       onRefresh={load}
       onSignOut={signOut}
+      allAppsHref={allAppsHref}
     />
   );
 }

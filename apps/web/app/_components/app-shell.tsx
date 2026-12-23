@@ -6,7 +6,7 @@ import { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
-import { portalHere, portalLogoutUrl } from "../../lib/portal";
+import { portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { BuildBadge } from "./build-badge";
 import { collectorNavItems, employeeNavItems, managerNavItems } from "./role-nav";
 import { ThemeToggle } from "./theme-toggle";
@@ -24,6 +24,7 @@ export type NavItem = {
     | "payments"
     | "review_qr"
     | "settings"
+    | "apps"
     | "logout";
 };
 
@@ -117,6 +118,15 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
             {...common}
             d="M19.4 15a1 1 0 0 0 .2 1.1l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.1-.2 1 1 0 0 0-.6.9V20a2 2 0 1 1-4 0v-.1a1 1 0 0 0-.6-.9 1 1 0 0 0-1.1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1 1 0 0 0 .2-1.1 1 1 0 0 0-.9-.6H4a2 2 0 1 1 0-4h.1a1 1 0 0 0 .9-.6 1 1 0 0 0-.2-1.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.1.2h.1a1 1 0 0 0 .5-.9V4a2 2 0 1 1 4 0v.1a1 1 0 0 0 .6.9 1 1 0 0 0 1.1-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0-.2 1.1v.1a1 1 0 0 0 .9.5H20a2 2 0 1 1 0 4h-.1a1 1 0 0 0-.9.6z"
           />
+        </svg>
+      );
+    case "apps":
+      return (
+        <svg viewBox="0 0 24 24">
+          <rect {...common} x="4" y="4" width="6" height="6" rx="1" />
+          <rect {...common} x="14" y="4" width="6" height="6" rx="1" />
+          <rect {...common} x="4" y="14" width="6" height="6" rx="1" />
+          <rect {...common} x="14" y="14" width="6" height="6" rx="1" />
         </svg>
       );
     case "logout":
@@ -233,6 +243,9 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
     router.refresh();
   }
 
+  // Read in the browser only: nothing below is drawn before the access check, which runs there.
+  const portal = accessChecked ? portalHere() : null;
+
   if (!accessChecked) {
     return (
       <main className="page" style={{ maxWidth: 420 }}>
@@ -279,6 +292,15 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
             );
           })}
         </nav>
+        {/* Back to the portal and its list of apps, for everyone. Only when opened through the portal. */}
+        {portal ? (
+          <a className="portal-link" href={portalHomeUrl(portal)} title="All apps">
+            <span className="nav-icon" aria-hidden>
+              <NavIcon name="apps" />
+            </span>
+            <span className="nav-label">All apps</span>
+          </a>
+        ) : null}
         <button type="button" className="logout-btn" onClick={handleLogout}>
           <span className="nav-icon" aria-hidden>
             <NavIcon name="logout" />
