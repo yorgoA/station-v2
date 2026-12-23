@@ -38,6 +38,13 @@ test.describe("unauthenticated", () => {
     const res = await request.get("/api/settings/dollar-rate");
     expect(res.status()).toBe(401);
   });
+
+  for (const list of ["bills", "payments", "loss"]) {
+    test(`GET /api/manager/${list} is rejected without a session`, async ({ request }) => {
+      const res = await request.get(`/api/manager/${list}`);
+      expect(res.status()).toBe(401);
+    });
+  }
 });
 
 test.describe("role boundaries", () => {
@@ -55,12 +62,16 @@ test.describe("role boundaries", () => {
     await ctx.dispose();
   });
 
-  test("employee cannot read the manager-only report endpoint", async () => {
-    const ctx = await contextFor("employee");
-    const res = await ctx.get("/api/reports/manager?month=2026-08&region=all");
-    expect(res.status()).toBe(403);
-    await ctx.dispose();
-  });
+  for (const list of ["bills", "payments", "loss"]) {
+    for (const role of ["employee", "collector"] as const) {
+      test(`${role} cannot read the manager's ${list} list`, async () => {
+        const ctx = await contextFor(role);
+        const res = await ctx.get(`/api/manager/${list}`);
+        expect(res.status()).toBe(403);
+        await ctx.dispose();
+      });
+    }
+  }
 
   test("employee cannot read the manager's month at a glance", async () => {
     const ctx = await contextFor("employee");
@@ -186,6 +197,70 @@ test.describe("manager home and /today agree", () => {
     const res = await ctx.get("/api/reports/generator-readings?region=mrah");
     expect(res.status()).toBe(200);
     expect(Array.isArray((await res.json()).readings)).toBe(true);
+    await ctx.dispose();
+  });
+});
+
+test.describe("the lists add up to the numbers of the manager home", () => {
+  // Read-only. A list is opened by tapping a number, so its total is that number.
+  // "Billed", the count of bills and the kWh do not move when a payment comes in
+  // between the requests; the paid and unpaid amounts are compared inside one answer.
+  const sum = (values: number[]) => Math.round(values.reduce((total, value) => total + value, 0) * 100) / 100;
+
+  test("Bills: the month's bills add up to Billed", async () => {
+    const ctx = await contextFor("manager");
+    const month = await (await ctx.get("/api/manager/month")).json();
+    const res = await ctx.get(`/api/manager/bills?month=${month.monthKey}`);
+    expect(res.status()).toBe(200);
+    const list = await res.json();
+    expect(list.monthKey).toBe(month.monthKey);
+    expect(list.view).toBe("month");
+    expect(list.rows.length).toBe(month.bills.billCount);
+    expect(sum(list.rows.map((row: { billed: number }) => row.billed))).toBe(month.bills.billed);
+    await ctx.dispose();
+  });
+
+  test("Bills: the older view only holds earlier bills that are not fully paid", async () => {
+    const ctx = await contextFor("manager");
+    const res = await ctx.get("/api/manager/bills?view=older");
+    expect(res.status()).toBe(200);
+    const list = await res.json();
+    expect(list.view).toBe("older");
+    for (const row of list.rows as Array<{ monthKey: string; remaining: number }>) {
+      expect(row.monthKey < list.monthKey).toBe(true);
+      expect(row.remaining).toBeGreaterThan(0);
+    }
+    await ctx.dispose();
+  });
+
+  test("Payments: the list explains its difference with what the bills count as paid", async () => {
+    const ctx = await contextFor("manager");
+    const res = await ctx.get("/api/manager/payments");
+    expect(res.status()).toBe(200);
+    const list = await res.json();
+    const { received, collectedOnBills, overBills, paidWithoutPayment } = list.check;
+    expect(sum(list.rows.map((row: { amount: number }) => row.amount))).toBe(received);
+    // Received, less what is above the bills, plus what was counted with no payment kept.
+    expect(Math.abs(received - overBills.amount + paidWithoutPayment.amount - collectedOnBills)).toBeLessThan(
+      1
+    );
+    await ctx.dispose();
+  });
+
+  test("Loss and monitors: the regions add up to the energy of the manager home", async () => {
+    const ctx = await contextFor("manager");
+    const month = await (await ctx.get("/api/manager/month")).json();
+    const res = await ctx.get(`/api/manager/loss?month=${month.monthKey}`);
+    expect(res.status()).toBe(200);
+    const list = await res.json();
+    expect(list.energy.payingKwh).toBe(month.energy.payingKwh);
+    expect(list.energy.freeKwh).toBe(month.energy.freeKwh);
+    const regions = list.energy.byRegion as Array<{ payingKwh: number; freeKwh: number }>;
+    expect(Math.abs(sum(regions.map((region) => region.payingKwh)) - list.energy.payingKwh)).toBeLessThan(1);
+    expect(Math.abs(sum(regions.map((region) => region.freeKwh)) - list.energy.freeKwh)).toBeLessThan(1);
+    // Free customers listed one by one: the same energy as "Given free".
+    const listed = sum((list.freeCustomers as Array<{ kwh: number }>).map((row) => row.kwh));
+    expect(Math.abs(listed - list.energy.freeKwh)).toBeLessThan(1);
     await ctx.dispose();
   });
 });

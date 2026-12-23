@@ -2011,3 +2011,133 @@ input::placeholder {
   flex-basis: 100%;
   color: var(--danger);
 }
+
+/* ---------- Manager lists: Bills, Payments, Loss and monitors ------
+   Opened by tapping a number of the manager home. Dollars first, the exact
+   LBP amount in small print under it. */
+
+a.glance-tile.is-link {
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+a.glance-tile.is-link:hover,
+a.glance-tile.is-link:focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.08);
+}
+
+.glance-tile-open {
+  margin-top: auto;
+  padding-top: 6px;
+  color: var(--accent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+}
+
+.glance-bar .filters-grid.list-filters {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 220px));
+  flex: 1 1 320px;
+}
+
+.list-summary {
+  margin: 0 0 12px;
+  font-size: 0.9375rem;
+}
+
+.list-table-wrap {
+  overflow-x: auto;
+}
+
+.list-table-wrap th {
+  white-space: normal;
+}
+
+.list-table-wrap th.num,
+.list-table-wrap td.num {
+  text-align: right;
+}
+
+.list-table-wrap td.num {
+  white-space: nowrap;
+}
+
+.list-money {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.list-lbp {
+  color: var(--text-subtle);
+  font-size: 0.6875rem;
+}
+
+.list-flag {
+  display: block;
+  margin-top: 2px;
+  color: var(--danger);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.list-total td {
+  font-weight: 650;
+  background: var(--surface-2);
+}
+
+.list-note {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  font-size: 0.8125rem;
+}
+
+.list-note p {
+  margin: 0 0 6px;
+}
+
+.list-note ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.list-foot {
+  margin: 10px 0 0;
+  font-size: 0.8125rem;
+}
+
+.list-more {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 12px 0 0;
+  font-size: 0.8125rem;
+}
+
+/* On a phone: two filters side by side, and only the columns that matter. */
+@media (max-width: 640px) {
+  .glance-bar .filters-grid.list-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    flex-basis: 100%;
+  }
+
+  .list-table-wrap th,
+  .list-table-wrap td {
+    padding: 8px 6px;
+  }
+
+  .list-wide {
+    display: none;
+  }
+}

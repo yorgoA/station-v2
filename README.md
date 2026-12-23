@@ -11,13 +11,13 @@ The provider currently serves two regions/stations — **Mrah Ghanem** (`mrah`) 
 3. **Manager review workflow** — readings are batched per `(month, region)` and go through `draft → pending_review → changes_requested → approved_posted`. Once approved, a batch (and its line items) becomes immutable — enforced by Postgres triggers, not just app logic.
 4. **Billing & payments** — approved readings become `bills`; `payments` are recorded against a customer/bill and reduce the remaining balance.
 5. **QR-based collection** — a collector can scan/enter a customer number, log a cash collection with a receipt photo, and hand it off for employee validation (`pending_employee_validation → validated_by_employee`).
-6. **Reports** — money collected vs. owed, kWh produced vs. billed ("loss analysis"), free-customer impact, monitor customers, per-region breakdowns.
+6. **The month at a glance** — the manager home shows the month's money and energy; tapping a number opens the list behind it: Bills, Payments, or Loss and monitors (by generator, free customers, monitor meters).
 
 ## Roles
 
 | Role | Can do |
 |---|---|
-| **Manager** | Approve/reject monthly billing batches (with mandatory note on rejection), manage pricing settings, enter generator kWh per month/region, view all reports, manage accounts. |
+| **Manager** | Approve/reject monthly billing batches (with mandatory note on rejection), manage pricing settings, enter generator kWh per month/region, see the month at a glance and the lists behind its numbers, manage accounts. |
 | **Employee** | Enter monthly meter readings, record payments/receipts, submit batches for manager review, limited customer edits (phone, box number, building, status), validate collector handoffs. |
 | **Collector** | Scan a customer QR/number, log a cash collection amount with a photo receipt. |
 | **Owner** | Open the read-only `/today` page (cash collected today, the month's bills, energy, what needs attention). No menu, no other page, no action; made to be added to a phone's home screen. |
@@ -53,9 +53,11 @@ remaining_amount   = amount - paid_amount                    (DB-enforced check 
 ```
 loss_percent = (generator_kwh - billed_kwh_to_paying_customers) / generator_kwh * 100
 ```
-This is computed both in SQL ([`db/verify_calculation_parity.sql`](db/verify_calculation_parity.sql)) against `generator_monthly_readings` vs. `bills`, and in the reports API ([`apps/web/app/api/reports/manager/route.ts`](apps/web/app/api/reports/manager/route.ts)) as `(totalKwhProduced - payingKwh) / totalKwhProduced`.
+This is computed in SQL ([`db/verify_calculation_parity.sql`](db/verify_calculation_parity.sql)) against `generator_monthly_readings` vs. `bills`.
 
 The manager home (`/manager/dashboard`, "the month at a glance") and `/today` show this figure, and the month's money, from one place: [`apps/web/lib/today/month-figures.ts`](apps/web/lib/today/month-figures.ts). The generator kWh is typed on the manager home, once a month per region, and saved in `generator_monthly_readings`, so every device reads the same value. Monitor meters (customer numbers starting with `M-`) are shown in their own block and are never added to a customer total.
+
+Each number of the manager home opens the list behind it, read-only and manager-only: `/manager/bills`, `/manager/payments` and `/manager/loss` ([`apps/web/lib/manager/lists.ts`](apps/web/lib/manager/lists.ts)). A list adds up to the number that opened it. The Payments list also says when the payments kept for a month do not add up to what its bills count as paid (a payment above its bill, or a bill counted as paid with no payment kept). These lists replace the former Reports pages, whose addresses redirect to them.
 
 > Note: `calculated_amount` on `billing_batch_items` is still just raw kWh consumption at *submission* time — that's expected, it's draft data. Real pricing only happens once, at the moment a manager approves a batch: `POST /api/billing/batches/[batchId]/approve` calls `approve_billing_batch()`, which prices every item, writes the real `bills` rows, snapshots the ampere/kWh prices used (`ampere_price_snapshot` / `kwh_price_snapshot` on both `billing_batch_items` and `bills`), and blocks (with a clear error) if that month's kWh tariff hasn't been set yet.
 
