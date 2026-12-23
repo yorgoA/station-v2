@@ -49,6 +49,16 @@ export default function ManagerApprovalBatchPage() {
   const [posting, setPosting] = useState(false);
   const [kwhPriceMissing, setKwhPriceMissing] = useState(false);
   const [kwhModalOpen, setKwhModalOpen] = useState(false);
+  /** The station's dollar rate: what the month's own rate starts from. */
+  const [stationDollarRate, setStationDollarRate] = useState<number | null>(null);
+  useEffect(() => {
+    fetch("/api/settings/dollar-rate", { cache: "no-store" })
+      .then(async (response) => (response.ok ? ((await response.json()) as { rate?: number }) : null))
+      .then((payload) => {
+        if (payload && Number(payload.rate) > 0) setStationDollarRate(Number(payload.rate));
+      })
+      .catch(() => undefined);
+  }, []);
   const [kwhModalPrice, setKwhModalPrice] = useState("");
   const [kwhModalUsdRate, setKwhModalUsdRate] = useState("");
   const [kwhModalSaving, setKwhModalSaving] = useState(false);
@@ -684,7 +694,7 @@ export default function ManagerApprovalBatchPage() {
                 className="success-btn"
                 onClick={() => {
                   setKwhModalPrice("");
-                  setKwhModalUsdRate("");
+                  setKwhModalUsdRate(stationDollarRate ? String(stationDollarRate) : "");
                   setKwhModalError("");
                   setKwhModalOpen(true);
                 }}

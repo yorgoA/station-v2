@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "../../_components/app-shell";
 import { managerNavItems } from "../../_components/role-nav";
-import { formatNumber, percentOf } from "../../../lib/format";
+import { DollarRate } from "../../_components/dollar-rate";
+import { formatNumber, formatUsd, lbpToUsd, percentOf, usdDigits } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { STATION_TIME_ZONE } from "../../../lib/today/station-day";
 import type { ManagerAlert, ManagerMonthSummary } from "../../../lib/types/manager-month";
@@ -36,6 +37,7 @@ function Tile({
   label,
   value,
   unit,
+  lbp,
   sub,
   tone
 }: {
@@ -43,6 +45,8 @@ function Tile({
   /** Null when there is nothing to show yet. */
   value: string | null;
   unit?: string;
+  /** For money shown in dollars: the exact LBP amount, written under it. */
+  lbp?: number | null;
   sub?: ReactNode;
   tone: "money" | "energy";
 }) {
@@ -53,6 +57,7 @@ function Tile({
         {value ?? "—"}
         {value !== null && unit ? <span className="glance-unit">{unit}</span> : null}
       </p>
+      {value !== null && lbp != null ? <p className="glance-tile-lbp">{formatNumber(lbp)} LBP</p> : null}
       {sub ? <p className="glance-tile-sub">{sub}</p> : null}
     </div>
   );
@@ -66,7 +71,6 @@ function alertAction(alert: ManagerAlert): { href: string; label: string } | nul
     case "price-missing":
       return { href: "/manager/settings/pricing", label: "Set the price" };
     case "rate-missing":
-    case "large-bills-unchecked":
       return { href: "/manager/settings/pricing", label: "Set the rate" };
     case "generator-missing":
       return { href: "#glance-generator", label: "Enter it" };
@@ -174,6 +178,8 @@ export default function ManagerDashboardPage() {
   const bills = data?.bills;
   const energy = data?.energy;
   const late = data?.lateLargeBills;
+  /** LBP into the dollar figure shown on a tile, at the station's dollar rate. */
+  const usd = (lbp: number) => usdDigits(lbpToUsd(lbp, data?.dollarRate ?? 0));
   const hasBills = Boolean(bills && bills.billCount > 0);
   const hasEnergy = Boolean(energy && (hasBills || energy.payingKwh > 0 || energy.freeKwh > 0));
   const notBilledKwh =
@@ -257,19 +263,22 @@ export default function ManagerDashboardPage() {
               Money <span>{label}</span>
             </h3>
             {hasBills ? null : <p className="muted glance-quiet">No bills are posted for {label} yet.</p>}
+            <DollarRate rate={data.dollarRate} canEdit onSaved={load} />
             <div className="glance-grid">
               <Tile
                 tone="money"
                 label="Billed"
-                value={hasBills ? formatNumber(bills.billed) : null}
-                unit="LBP"
+                value={hasBills ? usd(bills.billed) : null}
+                unit="USD"
+                lbp={bills.billed}
                 sub={hasBills ? plural(bills.billCount, "bill", "bills") : undefined}
               />
               <Tile
                 tone="money"
                 label="Collected"
-                value={hasBills ? formatNumber(bills.collected) : null}
-                unit="LBP"
+                value={hasBills ? usd(bills.collected) : null}
+                unit="USD"
+                lbp={bills.collected}
                 sub={
                   hasBills
                     ? `${percentOf(bills.collected, bills.billed)}% of the month · ${plural(bills.paidCount, "bill", "bills")} fully paid`
@@ -279,8 +288,9 @@ export default function ManagerDashboardPage() {
               <Tile
                 tone="money"
                 label="Still unpaid"
-                value={hasBills ? formatNumber(bills.remaining) : null}
-                unit="LBP"
+                value={hasBills ? usd(bills.remaining) : null}
+                unit="USD"
+                lbp={bills.remaining}
                 sub={
                   !hasBills
                     ? undefined
@@ -292,8 +302,9 @@ export default function ManagerDashboardPage() {
               <Tile
                 tone="money"
                 label="Unpaid from earlier months"
-                value={formatNumber(bills.olderUnpaid.amount)}
-                unit="LBP"
+                value={usd(bills.olderUnpaid.amount)}
+                unit="USD"
+                lbp={bills.olderUnpaid.amount}
                 sub={
                   bills.olderUnpaid.customerCount === 0
                     ? "No older bill is unpaid."
@@ -378,7 +389,7 @@ export default function ManagerDashboardPage() {
                           <details>
                             <summary>
                               See the {plural(late.customers.length, "customer", "customers")} ·{" "}
-                              {formatNumber(late.remaining)} LBP
+                              {formatUsd(late.remainingUsd)}
                             </summary>
                             <table>
                               <thead>
@@ -397,7 +408,10 @@ export default function ManagerDashboardPage() {
                                       <span className="muted">{customer.customerNumber}</span>
                                     </td>
                                     <td>{customer.regionName}</td>
-                                    <td className="num">{formatNumber(customer.remaining)} LBP</td>
+                                    <td className="num">
+                                      {formatUsd(customer.remainingUsd)}{" "}
+                                      <span className="muted">{formatNumber(customer.remaining)} LBP</span>
+                                    </td>
                                     <td className="num">{plural(customer.daysLate, "day", "days")}</td>
                                   </tr>
                                 ))}

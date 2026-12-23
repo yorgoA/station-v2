@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ENTRY_UNLOCK_DAY } from "../constants/months";
 import { formatNumber } from "../format";
+import { readDollarRate } from "../settings/dollar-rate-store";
 import type { TodayAlert, TodayLateBillCustomer, TodaySummary } from "../types/today";
 import { readMonthFigures } from "./month-figures";
 import { joined, money, num, readAll, unwrap, type Amount, type Joined, type RegionRow } from "./rows";
@@ -22,7 +23,7 @@ type BatchRow = {
   submitted_at: string | null;
   updated_at: string;
 };
-type TariffRow = { month_key: string; usd_rate: Amount };
+type TariffRow = { month_key: string };
 type LargeBillRow = {
   customer_id: string;
   month_key: string;
@@ -127,7 +128,8 @@ export async function buildTodaySummary(
     entryBatchesResult,
     billableCustomers,
     correctedResult,
-    tariffs
+    tariffs,
+    dollarRateState
   ] = await Promise.all([
     supabase.from("regions").select("id, code, name").eq("is_active", true).order("name"),
     // Only payments a person recorded in the app. Rows loaded from the old
@@ -170,10 +172,11 @@ export async function buildTodaySummary(
       .select("id", { count: "exact", head: true })
       .eq("modified_by_employee", true)
       .gte("validated_by_employee_at", weekStartIso),
-    // One row per month: its kWh price and, when entered, the dollar rate.
+    // One row per month that has a kWh price.
     readAll<TariffRow>("monthly prices", (from, to) =>
-      supabase.from("monthly_kwh_tariffs").select("month_key, usd_rate").order("month_key").range(from, to)
-    )
+      supabase.from("monthly_kwh_tariffs").select("month_key").order("month_key").range(from, to)
+    ),
+    readDollarRate(supabase)
   ]);
 
   const regions = unwrap<RegionRow>("regions", regionsResult);
@@ -196,33 +199,23 @@ export async function buildTodaySummary(
   );
   const pricedMonths = new Set(tariffs.map((row) => row.month_key));
 
-  // LBP per dollar, by month -- the rate the printed bill uses for its USD line.
-  const usdRateByMonth = new Map<string, number>();
-  for (const row of tariffs) {
-    const rate = num(row.usd_rate);
-    if (rate > 0) usdRateByMonth.set(row.month_key, rate);
-  }
-  const ratedMonths = Array.from(usdRateByMonth.keys()).sort();
-  const newestUsdRate = usdRateByMonth.get(ratedMonths[ratedMonths.length - 1] ?? "") ?? null;
-  const lowestUsdRate = ratedMonths.length > 0 ? Math.min(...Array.from(usdRateByMonth.values())) : null;
+  // LBP for 1 USD: the station's dollar rate, the one every screen shows dollars with.
+  const dollarRate = dollarRateState.rate;
 
   const [monthFigures, largeUnpaidBills] = await Promise.all([
     readMonthFigures(supabase, billMonthKey, regions),
-    // Unpaid bills that can be above the dollar threshold in at least one
-    // month; each is then measured at its own month's rate below.
-    lowestUsdRate !== null
-      ? readAll<LargeBillRow>("large unpaid bills", (from, to) =>
-          supabase
-            .from("bills")
-            .select(
-              "id, customer_id, month_key, region_id, amount, remaining_amount, created_at, customers!inner(customer_number, full_name)"
-            )
-            .gt("remaining_amount", 0)
-            .gt("amount", LARGE_BILL_USD * lowestUsdRate)
-            .order("id")
-            .range(from, to)
+    // Unpaid bills above the dollar threshold at the station's dollar rate.
+    readAll<LargeBillRow>("large unpaid bills", (from, to) =>
+      supabase
+        .from("bills")
+        .select(
+          "id, customer_id, month_key, region_id, amount, remaining_amount, created_at, customers!inner(customer_number, full_name)"
         )
-      : Promise.resolve([] as LargeBillRow[])
+        .gt("remaining_amount", 0)
+        .gt("amount", LARGE_BILL_USD * dollarRate)
+        .order("id")
+        .range(from, to)
+    )
   ]);
 
   // ---- cash --------------------------------------------------------------
@@ -257,9 +250,7 @@ export async function buildTodaySummary(
   type LateEntry = Omit<TodayLateBillCustomer, "daysLate"> & { firstDueDayKey: string };
   const lateByCustomer = new Map<string, LateEntry>();
   for (const bill of largeUnpaidBills) {
-    // A month with no rate of its own is measured at the newest known rate.
-    const rate = usdRateByMonth.get(bill.month_key) ?? newestUsdRate;
-    if (!rate || num(bill.amount) / rate <= LARGE_BILL_USD) continue;
+    if (num(bill.amount) / dollarRate <= LARGE_BILL_USD) continue;
     const dueDayKey = billDueDayKey(bill.month_key, dayKeyInZone(new Date(bill.created_at)));
     if (todayKey <= dueDayKey) continue;
 
@@ -276,7 +267,7 @@ export async function buildTodaySummary(
       firstDueDayKey: dueDayKey
     };
     entry.remaining += remaining;
-    entry.remainingUsd += remaining / rate;
+    entry.remainingUsd += remaining / dollarRate;
     entry.billCount += 1;
     if (bill.month_key < entry.oldestMonthKey) entry.oldestMonthKey = bill.month_key;
     if (dueDayKey < entry.firstDueDayKey) entry.firstDueDayKey = dueDayKey;
@@ -290,8 +281,6 @@ export async function buildTodaySummary(
       remainingUsd: money(entry.remainingUsd),
       daysLate: daysBetween(firstDueDayKey, todayKey)
     }));
-  // With bills but no dollar rate anywhere, no bill can be measured.
-  const largeBillsChecked = lowestUsdRate !== null || billMonthKey === null;
 
   // ---- what needs attention ------------------------------------------------
   const warnings: TodayAlert[] = [];
@@ -307,13 +296,6 @@ export async function buildTodaySummary(
       kind: "large-bills",
       title: `${lateCustomers.length} ${lateCustomers.length === 1 ? "customer has" : "customers have"} a bill above ${formatNumber(LARGE_BILL_USD)} USD still unpaid`,
       detail: `${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`
-    });
-  } else if (!largeBillsChecked) {
-    notes.push({
-      level: "info",
-      kind: "large-bills-unchecked",
-      title: `Bills above ${formatNumber(LARGE_BILL_USD)} USD cannot be checked`,
-      detail: "No dollar rate is saved yet. It is entered with the month's kWh price."
     });
   }
 
@@ -386,6 +368,7 @@ export async function buildTodaySummary(
   return {
     generatedAt: now.toISOString(),
     todayKey,
+    dollarRate,
     cash: {
       todayTotal: money(totalByDay.get(todayKey) ?? 0),
       todayCount,
@@ -407,7 +390,6 @@ export async function buildTodaySummary(
     lateLargeBills: {
       thresholdUsd: LARGE_BILL_USD,
       dueDay: LATE_BILL_DUE_DAY,
-      checked: largeBillsChecked,
       customers: lateCustomers,
       remaining: money(lateCustomers.reduce((sum, customer) => sum + customer.remaining, 0)),
       remainingUsd: money(lateCustomers.reduce((sum, customer) => sum + customer.remainingUsd, 0))

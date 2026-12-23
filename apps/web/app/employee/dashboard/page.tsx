@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "../../_components/app-shell";
+import { DollarRateCard } from "../../_components/dollar-rate";
 import { employeeNavItems } from "../../_components/role-nav";
 import { type EmployeeRegion } from "../../../lib/types/employee";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
@@ -224,6 +225,7 @@ export default function EmployeeDashboardPage() {
           </Link>
         </div>
       )}
+      <DollarRateCard />
     </AppShell>
   );
 }

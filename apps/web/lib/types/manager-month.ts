@@ -47,7 +47,9 @@ export type ManagerMonthSummary = {
   energy: TodayEnergy;
   /** One line per region shown, for the boxes where the generator kWh is typed. */
   generator: ManagerGeneratorReading[];
-  /** What is saved for the month; null when nothing is. */
+  /** LBP for 1 USD: the station's dollar rate, for showing amounts in dollars. */
+  dollarRate: number;
+  /** What is saved for the month; null when nothing is (usdRate is the printed bill's own rate). */
   prices: { kwhPrice: number | null; usdRate: number | null };
   /** The alerts of /today, then the ones only the manager can act on. */
   alerts: ManagerAlert[];

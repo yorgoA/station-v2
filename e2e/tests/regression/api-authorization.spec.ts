@@ -33,6 +33,11 @@ test.describe("unauthenticated", () => {
     const res = await request.get("/api/manager/month");
     expect(res.status()).toBe(401);
   });
+
+  test("GET /api/settings/dollar-rate is rejected without a session", async ({ request }) => {
+    const res = await request.get("/api/settings/dollar-rate");
+    expect(res.status()).toBe(401);
+  });
 });
 
 test.describe("role boundaries", () => {
@@ -91,6 +96,14 @@ test.describe("role boundaries", () => {
     expect(res.status()).toBe(403);
     await ctx.dispose();
   });
+
+  // Read only: changing the rate is not tried here, there is only one database.
+  test("collector cannot read the station's dollar rate", async () => {
+    const ctx = await contextFor("collector");
+    const res = await ctx.get("/api/settings/dollar-rate");
+    expect(res.status()).toBe(403);
+    await ctx.dispose();
+  });
 });
 
 test.describe("positive controls (should succeed)", () => {
@@ -112,6 +125,14 @@ test.describe("positive controls (should succeed)", () => {
     const ctx = await contextFor("collector");
     const res = await ctx.get("/api/customers?view=customers");
     expect(res.status()).toBe(200);
+    await ctx.dispose();
+  });
+
+  test("employee can read the station's dollar rate", async () => {
+    const ctx = await contextFor("employee");
+    const res = await ctx.get("/api/settings/dollar-rate");
+    expect(res.status()).toBe(200);
+    expect((await res.json()).rate).toBeGreaterThan(0);
     await ctx.dispose();
   });
 
@@ -147,6 +168,9 @@ test.describe("manager home and /today agree", () => {
     const today = await todayRes.json();
     expect(Array.isArray(month.alerts)).toBe(true);
     expect(Array.isArray(month.generator)).toBe(true);
+    // Both screens show dollars at the same rate.
+    expect(month.dollarRate).toBeGreaterThan(0);
+    expect(month.dollarRate).toBe(today.dollarRate);
     if (today.bills.monthKey) {
       expect(month.monthKey).toBe(today.bills.monthKey);
       expect(month.bills.billed).toBe(today.bills.billed);

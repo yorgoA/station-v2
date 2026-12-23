@@ -113,7 +113,7 @@ export async function buildManagerMonth(
     (bills.remaining > 0 ? warnings : notes).push({
       level: bills.remaining > 0 ? "warning" : "info",
       kind: "rate-missing",
-      title: `The dollar rate for ${month} is not set`,
+      title: `The dollar rate printed on the ${month} bills is not set`,
       detail: "Bills print in LBP only, and dollars brought by a collector cannot be confirmed."
     });
   }
@@ -150,6 +150,7 @@ export async function buildManagerMonth(
         enteredAt: reading?.entered_at ?? null
       };
     }),
+    dollarRate: today.dollarRate,
     prices: { kwhPrice, usdRate },
     alerts: [...todayWarnings, ...warnings, ...todayNotes, ...notes],
     lateLargeBills: today.lateLargeBills,

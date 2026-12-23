@@ -91,6 +91,12 @@ create table if not exists billing_settings (
   id boolean primary key default true check (id),
   rounding_enabled boolean not null default false,
   rounding_step integer not null default 1000 check (rounding_step > 0),
+  -- LBP for 1 USD, used to show amounts in dollars on the screens. Manager or
+  -- employee can change it. It does not touch a bill: the printed bill and a
+  -- collector's dollars use the month's own monthly_kwh_tariffs.usd_rate.
+  dollar_rate numeric(14,2) not null default 87000 check (dollar_rate > 0),
+  dollar_rate_updated_by_user_id uuid references app_users(id),
+  dollar_rate_updated_at timestamptz,
   updated_by_user_id uuid references app_users(id),
   updated_at timestamptz not null default now()
 );

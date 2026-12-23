@@ -31,6 +31,8 @@ export default function ManagerPricingSettingsPage() {
   const [tariffMonth, setTariffMonth] = useState(currentMonthKey());
   const [tariffPrice, setTariffPrice] = useState("");
   const [tariffUsdRate, setTariffUsdRate] = useState("");
+  /** The station's dollar rate: what the month's own rate starts from. */
+  const [stationDollarRate, setStationDollarRate] = useState<number | null>(null);
   const [monthlyTariffs, setMonthlyTariffs] = useState<MonthlyTariff[]>([]);
 
   const [roundingEnabled, setRoundingEnabled] = useState(false);
@@ -60,6 +62,11 @@ export default function ManagerPricingSettingsPage() {
       setMonthlyTariffs(data.monthlyTariffs ?? []);
       setRoundingEnabled(Boolean(data.rounding?.enabled));
       setRoundingStep(Number(data.rounding?.step ?? 1000));
+      const stationRate = Number(data.dollarRate);
+      if (Number.isFinite(stationRate) && stationRate > 0) {
+        setStationDollarRate(stationRate);
+        setTariffUsdRate((current) => (current === "" ? String(stationRate) : current));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load pricing.");
     } finally {
@@ -173,7 +180,7 @@ export default function ManagerPricingSettingsPage() {
       if (!response.ok) throw new Error(data.error ?? "Failed to save monthly tariff.");
       setBanner(`kWh price for ${tariffMonth} saved. Batches for that month can now be approved.`);
       setTariffPrice("");
-      setTariffUsdRate("");
+      setTariffUsdRate(stationDollarRate ? String(stationDollarRate) : "");
       await loadPricing();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to save monthly tariff.");
@@ -333,7 +340,8 @@ export default function ManagerPricingSettingsPage() {
           </label>
         </div>
         <p className="muted" style={{ marginTop: 0 }}>
-          The USD rate only drives the USD line on the printed bill. Leave it blank to print LBP only.
+          This rate is printed on the month&apos;s bills and converts dollars brought by a collector. It
+          starts from the station&apos;s dollar rate; leave it blank to print LBP only.
         </p>
         <div className="card-actions-right">
           <button

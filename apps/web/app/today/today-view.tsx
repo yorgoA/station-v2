@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { formatNumber, percentOf } from "../../lib/format";
+import { formatNumber, formatUsd, lbpToUsd, percentOf, usdDigits } from "../../lib/format";
 import { STATION_TIME_ZONE } from "../../lib/today/station-day";
 import type { TodayResponse } from "../../lib/types/today";
 
@@ -36,11 +36,15 @@ function plural(count: number, one: string, many: string): string {
   return `${formatNumber(count)} ${count === 1 ? one : many}`;
 }
 
-function Lbp({ value, className }: { value: number; className?: string }) {
+/** An LBP amount: dollars first, at the station's dollar rate, then the exact LBP under it. */
+function Money({ value, rate, className }: { value: number; rate: number; className?: string }) {
   return (
-    <span className={className}>
-      {formatNumber(value)}
-      <span className="today-unit">LBP</span>
+    <span className={className ? `${className} today-money` : "today-money"}>
+      <span>
+        {usdDigits(lbpToUsd(value, rate))}
+        <span className="today-unit">USD</span>
+      </span>
+      <span className="today-lbp">{formatNumber(value)} LBP</span>
     </span>
   );
 }
@@ -76,6 +80,7 @@ function RefreshIcon() {
 export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut }: TodayViewProps) {
   const { cash, bills, energy, alerts } = data;
   const late = data.lateLargeBills;
+  const rate = data.dollarRate;
   const largeBill = `${formatNumber(late.thresholdUsd)} USD`;
   const updatedAt = new Intl.DateTimeFormat("en-GB", {
     hour: "2-digit",
@@ -115,7 +120,7 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
       </header>
       <p className="today-updated" role="status">
         {refreshError ? <span className="today-stale">{refreshError} </span> : null}
-        Updated {updatedAt}
+        Updated {updatedAt} · 1 USD = {formatNumber(rate, { maxDecimals: 2 })} LBP
       </p>
 
       {late.customers.length > 0 ? (
@@ -136,18 +141,18 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
           Collected today
         </h2>
         <p className="today-hero">
-          <Lbp value={cash.todayTotal} />
+          <Money rate={rate} value={cash.todayTotal} />
         </p>
         <p className="today-sub">
           {cash.todayCount === 0 ? "No payment recorded yet" : plural(cash.todayCount, "payment", "payments")}
-          {" · "}yesterday {formatNumber(cash.yesterdayTotal)} LBP
+          {" · "}yesterday {formatUsd(lbpToUsd(cash.yesterdayTotal, rate))}
         </p>
 
         <ul className="today-rows">
           {cash.byRegion.map((region) => (
             <li key={region.code}>
               <span>{region.name}</span>
-              <Lbp value={region.total} className="today-row-value" />
+              <Money rate={rate} value={region.total} className="today-row-value" />
             </li>
           ))}
         </ul>
@@ -158,7 +163,10 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
             className="today-bars"
             role="img"
             aria-label={`Collected over the last 7 days: ${cash.lastSevenDays
-              .map((day) => `${formatDayKey(day.dayKey, { weekday: "long" })} ${formatNumber(day.total)} LBP`)
+              .map(
+                (day) =>
+                  `${formatDayKey(day.dayKey, { weekday: "long" })} ${formatUsd(lbpToUsd(day.total, rate))}`
+              )
               .join(", ")}`}
           >
             {cash.lastSevenDays.map((day) => (
@@ -182,14 +190,21 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
           ) : (
             <>
               <p className="today-figure">
-                {waiting.lbp > 0 || waiting.usd === 0 ? <Lbp value={waiting.lbp} /> : null}
-                {waiting.lbp > 0 && waiting.usd > 0 ? " + " : null}
-                {waiting.usd > 0 ? (
-                  <span>
-                    {formatNumber(waiting.usd, { maxDecimals: 2 })}
-                    <span className="today-unit">USD</span>
+                {waiting.usd === 0 ? (
+                  <Money rate={rate} value={waiting.lbp} />
+                ) : (
+                  // Part of it was collected in dollars: one total, then what is in each currency.
+                  <span className="today-money">
+                    <span>
+                      {usdDigits(lbpToUsd(waiting.lbp, rate) + waiting.usd)}
+                      <span className="today-unit">USD</span>
+                    </span>
+                    <span className="today-lbp">
+                      {waiting.lbp > 0 ? `${formatNumber(waiting.lbp)} LBP + ` : ""}
+                      {formatNumber(waiting.usd, { maxDecimals: 2 })} USD in dollars
+                    </span>
                   </span>
-                ) : null}
+                )}
               </p>
               <p className="today-sub">
                 {plural(waiting.count, "collection", "collections")}
@@ -225,15 +240,15 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
             <ul className="today-rows">
               <li>
                 <span>Billed</span>
-                <Lbp value={bills.billed} className="today-row-value" />
+                <Money rate={rate} value={bills.billed} className="today-row-value" />
               </li>
               <li>
                 <span>Collected</span>
-                <Lbp value={bills.collected} className="today-row-value" />
+                <Money rate={rate} value={bills.collected} className="today-row-value" />
               </li>
               <li>
                 <span>Still to collect</span>
-                <Lbp value={bills.remaining} className="today-row-value today-strong" />
+                <Money rate={rate} value={bills.remaining} className="today-row-value today-strong" />
               </li>
             </ul>
             <p className="today-sub">
@@ -261,7 +276,7 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
             <div className="today-split">
               <h3 className="today-label">Unpaid from earlier months</h3>
               <p className="today-figure">
-                <Lbp value={bills.olderUnpaid.amount} />
+                <Money rate={rate} value={bills.olderUnpaid.amount} />
               </p>
               <p className="today-sub">
                 {bills.olderUnpaid.customerCount === 0
@@ -279,27 +294,22 @@ export function TodayView({ data, refreshing, refreshError, onRefresh, onSignOut
         <h2 id="today-late-title" className="today-label">
           Large bills not paid
         </h2>
-        {!late.checked ? (
-          <p className="today-sub">Bills above {largeBill} cannot be checked: no dollar rate is saved yet.</p>
-        ) : late.customers.length === 0 ? (
+        {late.customers.length === 0 ? (
           <p className="today-sub">
             No bill above {largeBill} is unpaid after the {late.dueDay}th.
           </p>
         ) : (
           <>
             <p className="today-hero">
-              <Lbp value={late.remaining} />
+              <Money rate={rate} value={late.remaining} />
             </p>
-            <p className="today-sub">
-              {plural(late.customers.length, "customer", "customers")} · about{" "}
-              {formatNumber(late.remainingUsd)} USD
-            </p>
+            <p className="today-sub">{plural(late.customers.length, "customer", "customers")}</p>
             <ul className="today-late">
               {late.customers.map((customer) => (
                 <li key={customer.customerNumber}>
                   <div className="today-late-main">
                     <span className="today-late-name">{customer.customerName}</span>
-                    <Lbp value={customer.remaining} className="today-row-value" />
+                    <Money rate={rate} value={customer.remaining} className="today-row-value" />
                   </div>
                   <p className="today-sub">
                     {customer.customerNumber} · {customer.regionName} ·{" "}
