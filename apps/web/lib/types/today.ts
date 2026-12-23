@@ -41,6 +41,17 @@ export type TodayBills = {
   olderUnpaid: { amount: number; customerCount: number };
 };
 
+/** The energy of one region for the month. */
+export type TodayEnergyRegion = {
+  code: string;
+  name: string;
+  payingKwh: number;
+  freeKwh: number;
+  /** Null until this region's generator reading is saved. */
+  generatorKwh: number | null;
+  lossPercent: number | null;
+};
+
 export type TodayEnergy = {
   monthKey: string | null;
   payingKwh: number;
@@ -50,6 +61,8 @@ export type TodayEnergy = {
   lossPercent: number | null;
   /** Names of the regions whose generator reading is still missing. */
   generatorMissingFor: string[];
+  /** The same figures, one line per region shown. */
+  byRegion: TodayEnergyRegion[];
 };
 
 /** A customer with at least one large bill still unpaid after its due day. */

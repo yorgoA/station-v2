@@ -2,7 +2,8 @@ import { test, expect } from "@playwright/test";
 import { authFile, type Role } from "../helpers";
 
 /**
- * Every nav item (app/_components/role-nav.ts) should at least render without
+ * Every nav item (app/_components/role-nav.ts), and for the manager the lists
+ * opened from the numbers of the home page, should at least render without
  * a server error or a client-side crash. This is intentionally shallow --
  * it's a regression net for "the page 500s / throws," not a check of each
  * page's business logic (that lives in more targeted specs).
@@ -13,7 +14,10 @@ const pagesByRole: Record<Role, string[]> = {
     "/manager/customers",
     "/manager/monitors",
     "/manager/approvals",
-    "/manager/reports",
+    "/manager/approvals/history",
+    "/manager/bills",
+    "/manager/payments",
+    "/manager/loss",
     "/manager/settings"
   ],
   employee: [

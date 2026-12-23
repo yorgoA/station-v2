@@ -58,7 +58,6 @@ const managerDefaultNavItems: NavItem[] = [
   { href: "/manager/customers", label: "Customers", icon: "customers" },
   { href: "/manager/monitors", label: "Monitors", icon: "customers" },
   { href: "/manager/approvals", label: "Approvals", icon: "approvals" },
-  { href: "/manager/reports", label: "Reports", icon: "reports" },
   { href: "/manager/settings", label: "Settings", icon: "settings" }
 ];
 

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { TodayBills, TodayBillsRegion, TodayEnergy } from "../types/today";
+import type { TodayBills, TodayBillsRegion, TodayEnergy, TodayEnergyRegion } from "../types/today";
 import { joined, money, num, readAll, unwrap, type Amount, type Joined, type RegionRow } from "./rows";
 
 /**
@@ -128,10 +128,22 @@ export async function readMonthFigures(
       ? regionsWithKwh.reduce((sum, id) => sum + (generatorByRegion.get(id) ?? 0), 0)
       : null;
   // README: loss % = (generator kWh - kWh billed to paying customers) / generator kWh.
-  const lossPercent =
-    generatorKwh !== null && generatorKwh > 0
-      ? Math.round(((generatorKwh - payingKwh) / generatorKwh) * 1000) / 10
-      : null;
+  const lossOf = (generator: number | null, paying: number) =>
+    generator !== null && generator > 0 ? Math.round(((generator - paying) / generator) * 1000) / 10 : null;
+  const lossPercent = lossOf(generatorKwh, payingKwh);
+  const oneDecimal = (value: number) => Math.round(value * 10) / 10;
+  const energyRegions: TodayEnergyRegion[] = listedRegions.map((region) => {
+    const kwh = kwhByRegion.get(region.id) ?? { paying: 0, free: 0 };
+    const generator = generatorByRegion.get(region.id) ?? null;
+    return {
+      code: region.code,
+      name: region.name,
+      payingKwh: oneDecimal(kwh.paying),
+      freeKwh: oneDecimal(kwh.free),
+      generatorKwh: generator === null ? null : oneDecimal(generator),
+      lossPercent: lossOf(generator, kwh.paying)
+    };
+  });
 
   return {
     bills: {
@@ -153,7 +165,8 @@ export async function readMonthFigures(
       freeKwh: Math.round(freeKwh * 10) / 10,
       generatorKwh: generatorKwh === null ? null : Math.round(generatorKwh * 10) / 10,
       lossPercent,
-      generatorMissingFor
+      generatorMissingFor,
+      byRegion: energyRegions
     }
   };
 }

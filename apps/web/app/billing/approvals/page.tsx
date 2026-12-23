@@ -97,6 +97,9 @@ export default function BillingApprovalsPage() {
 
   return (
     <AppShell title="Billing Approvals" subtitle="Manager review queue">
+      <Link href="/manager/approvals/history" className="back-link">
+        Approvals history &rarr;
+      </Link>
       <div className="status-legend status-legend-page" aria-label="approvals color code">
         <span className="status-legend-item danger">Red: pending review</span>
         <span className="status-legend-item changes">Orange: changes requested</span>

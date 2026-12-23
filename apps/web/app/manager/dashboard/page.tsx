@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppShell } from "../../_components/app-shell";
 import { managerNavItems } from "../../_components/role-nav";
 import { DollarRate } from "../../_components/dollar-rate";
@@ -9,6 +10,7 @@ import { formatNumber, formatUsd, lbpToUsd, percentOf, usdDigits } from "../../.
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { STATION_TIME_ZONE } from "../../../lib/today/station-day";
 import type { ManagerAlert, ManagerMonthSummary } from "../../../lib/types/manager-month";
+import { monthLabel, plural, scopeQuery, useScrollToHash } from "../_lists/list-kit";
 import { GeneratorEntry } from "./generator-entry";
 
 /**
@@ -16,22 +18,12 @@ import { GeneratorEntry } from "./generator-entry";
  * energy numbers and a short list of what needs attention. Monitor meters are
  * shown in their own block and never added to a customer total. The numbers
  * come from /api/manager/month, which reads them with the same code as /today.
+ * Tapping a number opens the list behind it: Bills, Payments, Loss and monitors.
  */
 
 type MonitorRow = { id: string; fullName: string; monitorKwh: number; monitorOverBudget: boolean };
 
-/** "2026-11" -> "November 2026". A month key is a plain calendar month, so it is formatted as UTC. */
-function monthLabel(monthKey: string): string {
-  const [year, month] = monthKey.split("-").map(Number);
-  if (!year || !month) return monthKey;
-  return new Intl.DateTimeFormat("en-GB", { month: "long", year: "numeric", timeZone: "UTC" }).format(
-    new Date(Date.UTC(year, month - 1, 1))
-  );
-}
-
-function plural(count: number, one: string, many: string): string {
-  return `${formatNumber(count)} ${count === 1 ? one : many}`;
-}
+const MONTH_KEY_PATTERN = /^[0-9]{4}-(0[1-9]|1[0-2])$/;
 
 function Tile({
   label,
@@ -39,7 +31,8 @@ function Tile({
   unit,
   lbp,
   sub,
-  tone
+  tone,
+  list
 }: {
   label: string;
   /** Null when there is nothing to show yet. */
@@ -49,9 +42,12 @@ function Tile({
   lbp?: number | null;
   sub?: ReactNode;
   tone: "money" | "energy";
+  /** The list behind the number: the whole tile then opens it. */
+  list?: { href: string; label: string } | null;
 }) {
-  return (
-    <div className={`card glance-tile is-${tone}${value === null ? " is-empty" : ""}`}>
+  const className = `card glance-tile is-${tone}${value === null ? " is-empty" : ""}`;
+  const body = (
+    <>
       <p className="glance-tile-label">{label}</p>
       <p className="glance-tile-value">
         {value ?? "—"}
@@ -59,7 +55,15 @@ function Tile({
       </p>
       {value !== null && lbp != null ? <p className="glance-tile-lbp">{formatNumber(lbp)} LBP</p> : null}
       {sub ? <p className="glance-tile-sub">{sub}</p> : null}
-    </div>
+      {list ? <p className="glance-tile-open">{list.label} &rarr;</p> : null}
+    </>
+  );
+  return list ? (
+    <Link href={list.href} className={`${className} is-link`}>
+      {body}
+    </Link>
+  ) : (
+    <div className={className}>{body}</div>
   );
 }
 
@@ -81,11 +85,16 @@ function alertAction(alert: ManagerAlert): { href: string; label: string } | nul
   }
 }
 
-export default function ManagerDashboardPage() {
+function DashboardContent() {
   const availableMonths = useAvailableMonths();
+  // Coming back from a list, the address carries the month and region that were shown.
+  const searchParams = useSearchParams();
   /** Null until the first answer: the server then picks the newest month with bills. */
-  const [monthKey, setMonthKey] = useState<string | null>(null);
-  const [region, setRegion] = useState("all");
+  const [monthKey, setMonthKey] = useState<string | null>(() => {
+    const asked = searchParams.get("month");
+    return asked && MONTH_KEY_PATTERN.test(asked) ? asked : null;
+  });
+  const [region, setRegion] = useState(() => searchParams.get("region") ?? "all");
   const [data, setData] = useState<ManagerMonthSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -184,6 +193,11 @@ export default function ManagerDashboardPage() {
   const hasEnergy = Boolean(energy && (hasBills || energy.payingKwh > 0 || energy.freeKwh > 0));
   const notBilledKwh =
     energy && energy.generatorKwh !== null ? Math.max(0, energy.generatorKwh - energy.payingKwh) : null;
+  /** The address of a list, for the month and region shown. */
+  const listHref = (page: "bills" | "payments" | "loss", extra: Record<string, string> = {}, anchor = "") =>
+    `/manager/${page}?${scopeQuery(data?.monthKey ?? null, data?.region ?? "all", extra)}${anchor}`;
+  // A link from a list can point at one block of this page, which only exists once loaded.
+  useScrollToHash(Boolean(data));
   const updatedAt = data
     ? new Intl.DateTimeFormat("en-GB", {
         hour: "2-digit",
@@ -272,6 +286,7 @@ export default function ManagerDashboardPage() {
                 unit="USD"
                 lbp={bills.billed}
                 sub={hasBills ? plural(bills.billCount, "bill", "bills") : undefined}
+                list={hasBills ? { href: listHref("bills"), label: "See the bills" } : null}
               />
               <Tile
                 tone="money"
@@ -284,6 +299,7 @@ export default function ManagerDashboardPage() {
                     ? `${percentOf(bills.collected, bills.billed)}% of the month · ${plural(bills.paidCount, "bill", "bills")} fully paid`
                     : undefined
                 }
+                list={hasBills ? { href: listHref("payments"), label: "See the payments" } : null}
               />
               <Tile
                 tone="money"
@@ -298,6 +314,11 @@ export default function ManagerDashboardPage() {
                       ? "Every bill is fully paid."
                       : `${plural(bills.billCount - bills.paidCount, "bill", "bills")} not fully paid`
                 }
+                list={
+                  hasBills && bills.billCount > bills.paidCount
+                    ? { href: listHref("bills", { show: "unpaid" }), label: "See who still owes" }
+                    : null
+                }
               />
               <Tile
                 tone="money"
@@ -309,6 +330,11 @@ export default function ManagerDashboardPage() {
                   bills.olderUnpaid.customerCount === 0
                     ? "No older bill is unpaid."
                     : plural(bills.olderUnpaid.customerCount, "customer", "customers")
+                }
+                list={
+                  bills.olderUnpaid.customerCount > 0
+                    ? { href: listHref("bills", { show: "older" }), label: "See the older bills" }
+                    : null
                 }
               />
             </div>
@@ -333,12 +359,16 @@ export default function ManagerDashboardPage() {
                       ? `Not entered for ${energy.generatorMissingFor.join(" and ")}`
                       : "Not entered yet"
                 }
+                list={
+                  energy.generatorKwh !== null ? { href: listHref("loss"), label: "See by generator" } : null
+                }
               />
               <Tile
                 tone="energy"
                 label="Billed to paying customers"
                 value={hasEnergy ? formatNumber(energy.payingKwh, { maxDecimals: 1 }) : null}
                 unit="kWh"
+                list={hasEnergy ? { href: listHref("loss"), label: "See by generator" } : null}
               />
               <Tile
                 tone="energy"
@@ -346,6 +376,11 @@ export default function ManagerDashboardPage() {
                 value={hasEnergy ? formatNumber(energy.freeKwh, { maxDecimals: 1 }) : null}
                 unit="kWh"
                 sub={hasEnergy ? "Free customers. Monitor meters are not in it." : undefined}
+                list={
+                  hasEnergy && energy.freeKwh > 0
+                    ? { href: listHref("loss", {}, "#loss-free"), label: "See who got it" }
+                    : null
+                }
               />
               <Tile
                 tone="energy"
@@ -358,6 +393,9 @@ export default function ManagerDashboardPage() {
                   energy.lossPercent === null
                     ? "Shows once the generator kWh is saved"
                     : `${formatNumber(notBilledKwh, { maxDecimals: 1 })} kWh produced and not billed`
+                }
+                list={
+                  energy.lossPercent !== null ? { href: listHref("loss"), label: "See by generator" } : null
                 }
               />
             </div>
@@ -498,8 +536,8 @@ export default function ManagerDashboardPage() {
                 </div>
               </dl>
             )}
-            <Link href="/manager/monitors" className="action-link-btn">
-              Open monitors
+            <Link href={listHref("loss", {}, "#loss-monitors")} className="action-link-btn">
+              See the meters
             </Link>
           </section>
         </div>
@@ -511,5 +549,13 @@ export default function ManagerDashboardPage() {
         </div>
       )}
     </AppShell>
+  );
+}
+
+export default function ManagerDashboardPage() {
+  return (
+    <Suspense fallback={<div className="card">Loading...</div>}>
+      <DashboardContent />
+    </Suspense>
   );
 }
