@@ -42,3 +42,6 @@ export function portalLoginUrl(portal: Portal, returnTo: string) {
 export function portalLogoutUrl(portal: Portal) {
   return `${portal.url}/logout`;
 }
+
+/** Where accounts are managed (add, role, password, remove), for every app; null without a portal. */
+export const PORTAL_USERS_URL = PORTAL_URL ? `${PORTAL_URL}/users` : null;

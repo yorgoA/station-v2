@@ -31,9 +31,11 @@ export default function ManagerSettingsPage() {
         </div>
         <div className="card">
           <h3 style={{ marginTop: 0 }}>Accounts</h3>
-          <p className="muted">Create and manage manager, employee, and collector accounts.</p>
+          <p className="muted">
+            Accounts are managed on the portal: add people, change roles, set passwords.
+          </p>
           <Link href="/manager/settings/accounts" className="action-link-btn">
-            Open Accounts
+            Open Users on the portal
           </Link>
         </div>
         <div className="card">

@@ -43,7 +43,7 @@ export async function requireRole(allowedRoles: SessionRole[]): Promise<RequireR
     return {
       response: NextResponse.json(
         {
-          error: `No app_users record found for ${sessionUser.email}. Ask a manager to add your account in Settings -> Accounts.`
+          error: `No app_users record found for ${sessionUser.email}. Ask a manager to add your account on the portal's Users page.`
         },
         { status: 403 }
       )
