@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { homePathForRole } from "../../lib/auth/role-home";
+import { portalHere, portalLogoutUrl } from "../../lib/portal";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import type { TodayResponse } from "../../lib/types/today";
 import { TodayView } from "./today-view";
@@ -79,6 +80,12 @@ export default function TodayPage() {
   }, [load]);
 
   const signOut = useCallback(async () => {
+    // With the portal, signing out happens there: it ends the session of every app at once.
+    const portal = portalHere();
+    if (portal) {
+      window.location.assign(portalLogoutUrl(portal));
+      return;
+    }
     await supabase.auth.signOut();
     router.replace("/login");
     router.refresh();
