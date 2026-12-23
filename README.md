@@ -73,7 +73,7 @@ Enforced by a Postgres trigger (`validate_billing_batch_transition`) on `billing
 - Once a batch is `approved_posted`, both the batch and its `billing_batch_items` become **immutable** (`block_approved_batch_mutation` trigger blocks further insert/update/delete).
 - Every meter-reading item requires exactly one counter photo (`counter_image_url`) before it can be approved.
 - Approving is a single atomic transaction (`approve_billing_batch()`): a missing kWh tariff, or any item that can't be priced (e.g. a customer with no `subscribed_ampere` on amp-based billing), aborts the whole approval — no partial/wrong bills are ever written.
-- `bills` rows are separately protected once written: `block_bill_pricing_mutation` blocks any change to `amount`/`consumption_kwh`/counters/price snapshots and blocks deletion outright, while still allowing `paid_amount`/`remaining_amount`/`status` updates for the payments flow.
+- `bills` rows are separately protected once written: `block_bill_pricing_mutation` blocks any change to `amount`/`consumption_kwh`/counters/price snapshots and blocks deletion outright, while still allowing `paid_amount`/`remaining_amount`/`status` updates for the payments flow. The one way to change a posted reading is the correction below.
 
 ### The manager's check before posting
 
@@ -95,7 +95,17 @@ From an opened line the manager sees the meter photo and can:
 
 The page shows the number of bills, the kWh and the total against the month before. Those amounts are worked out by `calculateBillAmount()` (`apps/web/lib/reports/pricing.ts`), the TypeScript mirror of `approve_billing_batch()`: keep the two in sync. Nothing is priced differently: posting still goes through `approve_billing_batch()`.
 
-**Known gap:** there's currently no way to add a missed reading to a batch that's already `approved_posted` — a manager must ensure all readings are in before approving. A correction/adjustment flow for this is a planned fast-follow, not yet built.
+**Known gap:** there's currently no way to add a missed reading to a batch that's already `approved_posted` — a manager must ensure all readings are in before approving. The corrections below do not cover this: they change a bill that exists, they do not add one.
+
+### Corrections after posting
+
+Bills and payments are never edited directly. On a customer's page (`/manager/customers/[customerId]`) the manager can make three corrections. Each one asks for a reason, is done by one database function in one step, and is kept in the `corrections` table (what it was, what it became, why, who, when), which cannot be changed afterwards. `POST /api/manager/corrections`, manager only.
+
+- **A wrong reading**, on the customer's latest bill only (`correct_bill_reading()`). A wrong reading in an earlier month is already made up in the bill that followed, which started from it. The bill is priced again with the prices kept on the bill itself (kWh price, ampere price, rounding), by the rule of `approve_billing_batch()`: the month's price can have changed since, the bill does not. A bill whose amount does not come from the kWh (fixed amount, ampere only, free) keeps its amount; only the reading changes. The discount is the customer's if it is still the one the bill was made with, otherwise the amount taken off stays. If more was already paid than the corrected bill, the extra pays the customer's other unpaid bills, and what is left is kept as an advance for the next bill. A reading already entered for the next month starts from the corrected counter. The screen shows the corrected bill before anything is saved. The counter before can be corrected on a customer's first bill only.
+- **A payment recorded in the app** (`correct_payment()`): a new amount, or 0 to cancel it. What it paid is taken back from its bills, then the right amount is applied like any payment (oldest unpaid bill first, the rest as an advance), with the same day, receipt and recorder.
+- **What an old-system bill counts as paid** (`correct_bill_paid()`). Payments loaded from the old system were not kept in step with their bills, so they are not corrected: the paid amount is set on the bill, between what was recorded on it in the app and the bill's amount. Bills made in the app do not have this: their paid amount always follows their payments.
+
+`block_bill_pricing_mutation` still refuses every other change to a bill: `correct_bill_reading()` is let through for the length of its own update only.
 
 ## Data model
 
@@ -107,6 +117,7 @@ Core tables (see [`db/schema.sql`](db/schema.sql)):
 - `billing_batches` / `billing_batch_items` / `billing_batch_item_reviews` / `billing_batch_events` — the monthly draft→approve workflow and its audit trail
 - `bills` — final approved monthly charges per customer (`amount`, `paid_amount`, `remaining_amount`, price snapshots)
 - `payments` — cash/other payments applied against bills
+- `corrections` — every correction of a posted reading, a payment or a paid amount, with its reason; rows cannot be updated or deleted
 - `qr_collection_logs` — collector scan → employee validation handoff. Confirming a log goes through `validate_qr_collection()`: the payment and the log's status change together or not at all, and dollars are converted at that month's `monthly_kwh_tariffs.usd_rate`
 - `generator_monthly_readings` — generator kWh output per month/region, used for loss analysis
 - `billing_settings` — one row: bill rounding, and `dollar_rate` (LBP for 1 USD, 87 000 to start with). The dollar rate only shows amounts in dollars on the manager home and the Today page, and measures the "bill above 1 000 USD" alert; manager and employee can change it. No bill or payment is calculated with it: a printed bill's USD line and a collector's dollars use the month's own `monthly_kwh_tariffs.usd_rate`

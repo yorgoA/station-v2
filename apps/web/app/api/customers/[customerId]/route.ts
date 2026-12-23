@@ -5,43 +5,26 @@ import { requireRole } from "../../../../lib/auth/require-role";
 
 const EMPLOYEE_EDITABLE_CUSTOMER_FIELDS = new Set(["phone", "boxNumber", "building", "status"]);
 
-type PatchBody =
-  | {
-      section: "customer";
-      fullName?: string;
-      customerNumber?: string;
-      phone?: string;
-      boxNumber?: string;
-      building?: string;
-      status?: string;
-      /** Full desired list of linked customers for a monitor row -- server reconciles adds/removes. */
-      linkedCustomerIds?: string[];
-      /** Metering plan + free flag; only managers should send this from UI. */
-      billingPlan?: "free" | "metered" | "amp-only" | "both" | "fixed-monthly";
-      subscribedAmpere?: number;
-      fixedMonthlyAmount?: number;
-      startingCounter?: number;
-      /** Fixed discount (LBP) taken off every new bill. Manager only. */
-      discountValue?: number;
-      /** Discount as a percentage (0-100) of every new bill's subtotal. Manager only. */
-      discountPercent?: number;
-    }
-  | {
-      section: "bill";
-      billId: string;
-      previousCounter?: number;
-      newCounter?: number;
-      amount?: number;
-      remainingAmount?: number;
-      status?: string;
-    }
-  | {
-      section: "payment";
-      paymentId: string;
-      amount?: number;
-      paymentDate?: string;
-      receiptRef?: string;
-    };
+type PatchBody = {
+  section: "customer";
+  fullName?: string;
+  customerNumber?: string;
+  phone?: string;
+  boxNumber?: string;
+  building?: string;
+  status?: string;
+  /** Full desired list of linked customers for a monitor row -- server reconciles adds/removes. */
+  linkedCustomerIds?: string[];
+  /** Metering plan + free flag; only managers should send this from UI. */
+  billingPlan?: "free" | "metered" | "amp-only" | "both" | "fixed-monthly";
+  subscribedAmpere?: number;
+  fixedMonthlyAmount?: number;
+  startingCounter?: number;
+  /** Fixed discount (LBP) taken off every new bill. Manager only. */
+  discountValue?: number;
+  /** Discount as a percentage (0-100) of every new bill's subtotal. Manager only. */
+  discountPercent?: number;
+};
 
 export async function GET(_request: Request, { params }: { params: { customerId: string } }) {
   try {
@@ -182,15 +165,6 @@ export async function PATCH(request: Request, { params }: { params: { customerId
     if ("response" in auth) return auth.response;
 
     const body = (await request.json()) as PatchBody;
-
-    if (body.section === "bill" || body.section === "payment") {
-      if (auth.actor.role !== "manager") {
-        return NextResponse.json(
-          { error: "Only a manager can edit bill or payment records directly." },
-          { status: 403 }
-        );
-      }
-    }
 
     if (body.section === "customer" && auth.actor.role === "employee") {
       const requestedFields = Object.keys(body).filter((key) => key !== "section");
@@ -360,41 +334,8 @@ export async function PATCH(request: Request, { params }: { params: { customerId
       return NextResponse.json({ ok: true });
     }
 
-    if (body.section === "bill") {
-      const payload: Record<string, unknown> = {};
-      if (body.previousCounter !== undefined) payload.previous_counter = body.previousCounter;
-      if (body.newCounter !== undefined) payload.new_counter = body.newCounter;
-      if (body.previousCounter !== undefined || body.newCounter !== undefined) {
-        const prev = Number(body.previousCounter ?? 0);
-        const next = Number(body.newCounter ?? prev);
-        payload.consumption_kwh = Math.max(0, next - prev);
-      }
-      if (body.amount !== undefined) payload.amount = body.amount;
-      if (body.remainingAmount !== undefined) payload.remaining_amount = body.remainingAmount;
-      if (body.status !== undefined) payload.status = body.status;
-      const { error } = await supabase
-        .from("bills")
-        .update(payload)
-        .eq("id", body.billId)
-        .eq("customer_id", customerId);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ ok: true });
-    }
-
-    if (body.section === "payment") {
-      const payload: Record<string, unknown> = {};
-      if (body.amount !== undefined) payload.amount = body.amount;
-      if (body.paymentDate !== undefined) payload.payment_date = body.paymentDate;
-      if (body.receiptRef !== undefined) payload.receipt_image_url = body.receiptRef;
-      const { error } = await supabase
-        .from("payments")
-        .update(payload)
-        .eq("id", body.paymentId)
-        .eq("customer_id", customerId);
-      if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ ok: true });
-    }
-
+    // Bills and payments are never written here: the manager corrects them with a
+    // reason, through /api/manager/corrections, and the database keeps the history.
     return NextResponse.json({ error: "Invalid patch request." }, { status: 400 });
   } catch (error) {
     return serverError(error);

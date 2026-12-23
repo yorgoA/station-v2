@@ -20,6 +20,8 @@ async function contextFor(role: "manager" | "employee" | "collector") {
 
 /** An id no month of readings has: these checks never reach real data. */
 const NO_SUCH_BATCH = "00000000-0000-4000-8000-000000000000";
+/** A correction of a bill that does not exist: refused on the role alone, before anything is read or written. */
+const NO_SUCH_CORRECTION = { kind: "paid_amount", billId: NO_SUCH_BATCH, paid: 0, reason: "access check" };
 
 test.describe("unauthenticated", () => {
   test("GET /api/customers is rejected without a session", async ({ request }) => {
@@ -58,6 +60,16 @@ test.describe("unauthenticated", () => {
     const res = await request.post(`/api/billing/batches/${NO_SUCH_BATCH}/readings`, {
       data: { itemId: NO_SUCH_BATCH, newCounter: 1 }
     });
+    expect(res.status()).toBe(401);
+  });
+
+  test("a customer's bills and payments are rejected without a session", async ({ request }) => {
+    const res = await request.get(`/api/manager/customers/${NO_SUCH_BATCH}/account`);
+    expect(res.status()).toBe(401);
+  });
+
+  test("correcting a bill or a payment is rejected without a session", async ({ request }) => {
+    const res = await request.post("/api/manager/corrections", { data: NO_SUCH_CORRECTION });
     expect(res.status()).toBe(401);
   });
 });
@@ -102,6 +114,20 @@ test.describe("role boundaries", () => {
       const res = await ctx.post(`/api/billing/batches/${NO_SUCH_BATCH}/readings`, {
         data: { itemId: NO_SUCH_BATCH, newCounter: 1 }
       });
+      expect(res.status()).toBe(403);
+      await ctx.dispose();
+    });
+
+    test(`${role} cannot open a customer's bills and payments as the manager sees them`, async () => {
+      const ctx = await contextFor(role);
+      const res = await ctx.get(`/api/manager/customers/${NO_SUCH_BATCH}/account`);
+      expect(res.status()).toBe(403);
+      await ctx.dispose();
+    });
+
+    test(`${role} cannot correct a bill or a payment`, async () => {
+      const ctx = await contextFor(role);
+      const res = await ctx.post("/api/manager/corrections", { data: NO_SUCH_CORRECTION });
       expect(res.status()).toBe(403);
       await ctx.dispose();
     });

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
 import { AppShell } from "../../_components/app-shell";
 import { managerNavItems } from "../../_components/role-nav";
@@ -167,7 +168,12 @@ function BillsContent() {
                   {shown.map((row) => (
                     <tr key={row.id}>
                       <td>
-                        {row.customerName} <span className="muted">{row.customerNumber}</span>
+                        {row.customerId ? (
+                          <Link href={`/manager/customers/${row.customerId}`}>{row.customerName}</Link>
+                        ) : (
+                          row.customerName
+                        )}{" "}
+                        <span className="muted">{row.customerNumber}</span>
                       </td>
                       <td className="list-wide">{row.regionName}</td>
                       {show === "older" ? <td>{monthLabel(row.monthKey)}</td> : null}

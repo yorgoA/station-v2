@@ -7,6 +7,7 @@ import { managerNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { MultiSelect } from "../../../_components/multi-select";
 import { formatLbp, formatNumber } from "../../../../lib/format";
+import { CustomerAccountCards } from "./account";
 
 type Props = { params: { customerId: string } };
 
@@ -28,36 +29,17 @@ type CustomerDetails = {
   isMonitor?: boolean;
   linkedCustomers?: Array<{ id: string; fullName: string; customerNumber: string }>;
 };
-type BillRow = {
-  id: string;
-  monthKey: string;
-  previousCounter: number;
-  newCounter: number;
-  consumptionKwh: number;
-  amount: number;
-  remainingAmount: number;
-  status: string;
-  counterImageUrl?: string | null;
-};
-type PaymentRow = {
-  id: string;
-  amount: number;
-  paymentDate: string;
-  receiptRef: string;
-};
 type AuditChange = { field: string; before: string; after: string };
 type AuditEntry = {
   id: string;
   modifiedAt: string;
-  section: "customer_info" | "bill_row" | "payment_row";
+  section: "customer_info";
   rowKey?: string;
   changes: AuditChange[];
 };
 
 export default function ManagerCustomerDetailsPage({ params }: Props) {
   const [customer, setCustomer] = useState<CustomerDetails | null>(null);
-  const [bills, setBills] = useState<BillRow[]>([]);
-  const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [message, setMessage] = useState("");
 
   const [isEditingInfo, setIsEditingInfo] = useState(false);
@@ -88,12 +70,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
   const [startingCounter, setStartingCounter] = useState("0");
   const [discountValue, setDiscountValue] = useState("0");
   const [discountPercent, setDiscountPercent] = useState("0");
-
-  const [editingBillId, setEditingBillId] = useState<string | null>(null);
-  const [billDraft, setBillDraft] = useState<BillRow | null>(null);
-  const [imageModalSrc, setImageModalSrc] = useState("");
-  const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null);
-  const [paymentDraft, setPaymentDraft] = useState<PaymentRow | null>(null);
 
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [selectedAudit, setSelectedAudit] = useState<AuditEntry | null>(null);
@@ -126,12 +102,8 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         if (!response.ok) throw new Error("Failed to load customer details.");
         const payload = (await response.json()) as {
           customer: CustomerDetails;
-          bills: BillRow[];
-          payments: PaymentRow[];
         };
         setCustomer(payload.customer ?? null);
-        setBills(payload.bills ?? []);
-        setPayments(payload.payments ?? []);
         if (payload.customer) {
           setFullName(payload.customer.fullName);
           setCustomerNumber(payload.customer.customerNumber);
@@ -154,8 +126,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
       })
       .catch(() => {
         setCustomer(null);
-        setBills([]);
-        setPayments([]);
       })
       .finally(() => setLoading(false));
   }, [params.customerId]);
@@ -350,110 +320,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
     addAudit("customer_info", undefined, changes);
     setIsEditingInfo(false);
     setMessage("Customer info saved.");
-  }
-
-  function openBillEdit(row: BillRow) {
-    setEditingBillId(row.id);
-    setBillDraft({ ...row });
-  }
-
-  async function saveBillEdit() {
-    if (!billDraft || !editingBillId) return;
-    const before = bills.find((b) => b.id === editingBillId);
-    if (!before) return;
-    const changes: AuditChange[] = [];
-    if (billDraft.previousCounter !== before.previousCounter)
-      changes.push({
-        field: "previousCounter",
-        before: String(before.previousCounter),
-        after: String(billDraft.previousCounter)
-      });
-    if (billDraft.newCounter !== before.newCounter)
-      changes.push({
-        field: "newCounter",
-        before: String(before.newCounter),
-        after: String(billDraft.newCounter)
-      });
-    if (billDraft.amount !== before.amount)
-      changes.push({ field: "amount", before: String(before.amount), after: String(billDraft.amount) });
-    if (billDraft.remainingAmount !== before.remainingAmount)
-      changes.push({
-        field: "remainingAmount",
-        before: String(before.remainingAmount),
-        after: String(billDraft.remainingAmount)
-      });
-    if (billDraft.status !== before.status)
-      changes.push({ field: "status", before: before.status, after: billDraft.status });
-
-    const response = await fetch(`/api/customers/${params.customerId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "bill",
-        billId: billDraft.id,
-        previousCounter: billDraft.previousCounter,
-        newCounter: billDraft.newCounter,
-        amount: billDraft.amount,
-        remainingAmount: billDraft.remainingAmount,
-        status: billDraft.status
-      })
-    });
-    const payload = (await response.json()) as { error?: string };
-    if (!response.ok) {
-      setMessage(payload.error ?? "Failed to save bill.");
-      return;
-    }
-    setBills((prev) =>
-      prev.map((b) =>
-        b.id === editingBillId
-          ? { ...billDraft, consumptionKwh: Math.max(0, billDraft.newCounter - billDraft.previousCounter) }
-          : b
-      )
-    );
-    addAudit("bill_row", before.monthKey, changes);
-    setEditingBillId(null);
-    setBillDraft(null);
-    setMessage("Bill saved.");
-  }
-
-  function openPaymentEdit(row: PaymentRow) {
-    setEditingPaymentId(row.id);
-    setPaymentDraft({ ...row });
-  }
-
-  async function savePaymentEdit() {
-    if (!paymentDraft || !editingPaymentId) return;
-    const before = payments.find((p) => p.id === editingPaymentId);
-    if (!before) return;
-    const changes: AuditChange[] = [];
-    if (paymentDraft.amount !== before.amount)
-      changes.push({ field: "amount", before: String(before.amount), after: String(paymentDraft.amount) });
-    if (paymentDraft.paymentDate !== before.paymentDate)
-      changes.push({ field: "paymentDate", before: before.paymentDate, after: paymentDraft.paymentDate });
-    if (paymentDraft.receiptRef !== before.receiptRef)
-      changes.push({ field: "receiptRef", before: before.receiptRef, after: paymentDraft.receiptRef });
-
-    const response = await fetch(`/api/customers/${params.customerId}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        section: "payment",
-        paymentId: paymentDraft.id,
-        amount: paymentDraft.amount,
-        paymentDate: paymentDraft.paymentDate,
-        receiptRef: paymentDraft.receiptRef
-      })
-    });
-    const payload = (await response.json()) as { error?: string };
-    if (!response.ok) {
-      setMessage(payload.error ?? "Failed to save payment.");
-      return;
-    }
-    setPayments((prev) => prev.map((p) => (p.id === editingPaymentId ? paymentDraft : p)));
-    addAudit("payment_row", before.paymentDate, changes);
-    setEditingPaymentId(null);
-    setPaymentDraft(null);
-    setMessage("Payment saved.");
   }
 
   return (
@@ -806,114 +672,14 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         </div>
       </div>
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Bills (Editable)</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Month</th>
-              <th>Previous</th>
-              <th>Current</th>
-              <th>kWh</th>
-              <th>Amount</th>
-              <th>Remaining</th>
-              <th>Status</th>
-              <th>Counter photo</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {bills.map((row) => {
-              const href = (() => {
-                const raw = String(row.counterImageUrl ?? "").trim();
-                if (raw.startsWith("data:image/")) return raw;
-                if (raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("/"))
-                  return raw;
-                return "";
-              })();
-              return (
-                <tr key={row.id}>
-                  <td>{row.monthKey}</td>
-                  <td>{row.previousCounter}</td>
-                  <td>{row.newCounter}</td>
-                  <td>{row.consumptionKwh}</td>
-                  <td>{formatNumber(row.amount)}</td>
-                  <td>{formatNumber(row.remainingAmount)}</td>
-                  <td>{row.status}</td>
-                  <td>
-                    {href ? (
-                      <img
-                        src={href}
-                        alt={`Counter ${row.monthKey}`}
-                        title="Click to enlarge"
-                        onClick={() => setImageModalSrc(href)}
-                        style={{
-                          width: 56,
-                          height: "auto",
-                          borderRadius: 4,
-                          border: "1px solid #d1d5db",
-                          cursor: "pointer"
-                        }}
-                      />
-                    ) : (
-                      <span className="muted">—</span>
-                    )}
-                  </td>
-                  <td>
-                    <button type="button" onClick={() => openBillEdit(row)}>
-                      Modify
-                    </button>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-      {imageModalSrc ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Counter photo">
-          <div className="modal-card">
-            <div className="row-between">
-              <h3 style={{ margin: 0 }}>Counter photo</h3>
-              <button type="button" onClick={() => setImageModalSrc("")}>
-                Close
-              </button>
-            </div>
-            <img src={imageModalSrc} alt="Counter full size" style={{ width: "100%", height: "auto" }} />
-          </div>
-        </div>
-      ) : null}
+      <CustomerAccountCards customerId={params.customerId} />
 
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>Payments & Receipts (Editable)</h3>
-        <table>
-          <thead>
-            <tr>
-              <th>Date</th>
-              <th>Amount</th>
-              <th>Receipt</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {payments.map((row) => (
-              <tr key={row.id}>
-                <td>{row.paymentDate}</td>
-                <td>{row.amount}</td>
-                <td>{row.receiptRef || "-"}</td>
-                <td>
-                  <button type="button" onClick={() => openPaymentEdit(row)}>
-                    Modify
-                  </button>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Modification Log</h3>
+        <h3 style={{ marginTop: 0 }}>Changes to the customer&apos;s details</h3>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Changes made to the details above from this browser. Corrections of bills and payments are in the
+          Corrections list.
+        </p>
         <table>
           <thead>
             <tr>
@@ -949,127 +715,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
           </tbody>
         </table>
       </div>
-
-      {editingBillId && billDraft ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Edit bill">
-          <div className="modal-card">
-            <h3 style={{ marginTop: 0 }}>Modify Bill ({billDraft.monthKey})</h3>
-            <div className="filters-grid filters-grid-pro">
-              <label>
-                Previous Counter
-                <input
-                  type="number"
-                  value={billDraft.previousCounter}
-                  onChange={(e) =>
-                    setBillDraft((p) => (p ? { ...p, previousCounter: Number(e.target.value) } : p))
-                  }
-                />
-              </label>
-              <label>
-                Current Counter
-                <input
-                  type="number"
-                  value={billDraft.newCounter}
-                  onChange={(e) =>
-                    setBillDraft((p) => (p ? { ...p, newCounter: Number(e.target.value) } : p))
-                  }
-                />
-              </label>
-              <label>
-                Amount
-                <input
-                  type="number"
-                  value={billDraft.amount}
-                  onChange={(e) => setBillDraft((p) => (p ? { ...p, amount: Number(e.target.value) } : p))}
-                />
-              </label>
-              <label>
-                Remaining
-                <input
-                  type="number"
-                  value={billDraft.remainingAmount}
-                  onChange={(e) =>
-                    setBillDraft((p) => (p ? { ...p, remainingAmount: Number(e.target.value) } : p))
-                  }
-                />
-              </label>
-              <label>
-                Status
-                <select
-                  value={billDraft.status}
-                  onChange={(e) => setBillDraft((p) => (p ? { ...p, status: e.target.value } : p))}
-                >
-                  <option value="paid">paid</option>
-                  <option value="unpaid">unpaid</option>
-                </select>
-              </label>
-            </div>
-            <div className="card-actions-right">
-              <button
-                type="button"
-                className="danger-btn"
-                onClick={() => {
-                  setEditingBillId(null);
-                  setBillDraft(null);
-                }}
-              >
-                Cancel
-              </button>{" "}
-              <button type="button" className="success-btn" onClick={saveBillEdit}>
-                Save Bill
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
-
-      {editingPaymentId && paymentDraft ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Edit payment">
-          <div className="modal-card">
-            <h3 style={{ marginTop: 0 }}>Modify Payment</h3>
-            <div className="filters-grid filters-grid-pro">
-              <label>
-                Amount
-                <input
-                  type="number"
-                  value={paymentDraft.amount}
-                  onChange={(e) => setPaymentDraft((p) => (p ? { ...p, amount: Number(e.target.value) } : p))}
-                />
-              </label>
-              <label>
-                Date
-                <input
-                  type="date"
-                  value={paymentDraft.paymentDate}
-                  onChange={(e) => setPaymentDraft((p) => (p ? { ...p, paymentDate: e.target.value } : p))}
-                />
-              </label>
-              <label>
-                Receipt Ref
-                <input
-                  value={paymentDraft.receiptRef}
-                  onChange={(e) => setPaymentDraft((p) => (p ? { ...p, receiptRef: e.target.value } : p))}
-                />
-              </label>
-            </div>
-            <div className="card-actions-right">
-              <button
-                type="button"
-                className="danger-btn"
-                onClick={() => {
-                  setEditingPaymentId(null);
-                  setPaymentDraft(null);
-                }}
-              >
-                Cancel
-              </button>{" "}
-              <button type="button" className="success-btn" onClick={savePaymentEdit}>
-                Save Payment
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
 
       {selectedAudit ? (
         <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Modification details">
