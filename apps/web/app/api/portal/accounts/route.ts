@@ -11,11 +11,14 @@ import { GET as listAccounts, POST as createAccount } from "../../settings/accou
 //
 // One account: see [id]/route.ts.
 
+// The names shown on the portal. They follow what the role may do, so a role with the same
+// limits has the same name in every app: here "manager" does everything and "owner" only opens
+// the Today page. The first one is what the portal proposes for a new account.
 const ROLES = [
   { value: "employee", label: "Employee" },
   { value: "collector", label: "Collector" },
-  { value: "manager", label: "Manager" },
-  { value: "owner", label: "Owner (Today page only)" }
+  { value: "owner", label: "Monitor (look only)" },
+  { value: "manager", label: "Owner (full access)" }
 ];
 
 type ListedAccount = { id: string; email: string; displayName: string; role: string; isActive: boolean };

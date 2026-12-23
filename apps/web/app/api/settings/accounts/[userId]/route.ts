@@ -55,10 +55,23 @@ export async function PATCH(request: Request, context: Context) {
     if (body.isActive !== undefined) appUserPayload.is_active = body.isActive;
 
     if (Object.keys(appUserPayload).length > 0) {
-      const { error: appUserError } = await supabase
+      const { data: updatedRows, error: updateError } = await supabase
         .from("app_users")
         .update(appUserPayload)
-        .eq("email", targetEmail);
+        .eq("email", targetEmail)
+        .select("id");
+      let appUserError = updateError;
+      // A sign-in account with no app_users row (made outside Settings -> Accounts) cannot use
+      // the app, and the update above changes nothing. Give it its row now, so the change is real.
+      if (!appUserError && (updatedRows ?? []).length === 0) {
+        const { error: insertError } = await supabase.from("app_users").insert({
+          role: body.role ?? "employee",
+          display_name: body.fullName?.trim() || targetEmail,
+          email: targetEmail,
+          is_active: body.isActive ?? true
+        });
+        appUserError = insertError;
+      }
       if (appUserError) {
         // The role is stored twice (sign-in profile above, app_users here).
         // If this half fails, put the sign-in role back so the two never disagree.
