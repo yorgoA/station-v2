@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../../../lib/auth/require-role";
+import { keepCustomerChange, readCustomerDetails } from "../../../../../../lib/manager/customer-changes";
 
 type Context = {
   params: { batchId: string };
@@ -63,11 +64,19 @@ export async function POST(request: Request, context: Context) {
     const proposedAmount = Number(item.proposed_fixed_monthly_amount);
 
     if (body.decision === "approved") {
+      const customerId = String(item.customer_id);
+      const detailsBefore = await readCustomerDetails(supabase, customerId);
       const { error: customerError } = await supabase
         .from("customers")
         .update({ fixed_monthly_amount: proposedAmount })
-        .eq("id", item.customer_id);
+        .eq("id", customerId);
       if (customerError) return NextResponse.json({ error: customerError.message }, { status: 500 });
+      // The new standing amount is a change to the customer's details: kept with the others.
+      await keepCustomerChange(supabase, {
+        customerId,
+        before: detailsBefore,
+        actorUserId: auth.actor.appUserId
+      });
     }
 
     const { error: decisionError } = await supabase

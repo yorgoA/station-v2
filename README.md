@@ -107,6 +107,12 @@ Bills and payments are never edited directly. On a customer's page (`/manager/cu
 
 `block_bill_pricing_mutation` still refuses every other change to a bill: `correct_bill_reading()` is let through for the length of its own update only.
 
+### Changes to a customer's details
+
+Every save that changes a customer's details (name, number, phone, box, building, status, billing type, ampere, fixed amount, starting counter, discount, a monitor's linked customers) keeps one row in `customer_changes`: what each detail was, what it became, who saved it, when. The server works the differences out from the database, before and after the write (`lib/manager/customer-changes.ts`), for the manager's and the employee's edits and for an amount change the manager accepts while checking a month. The manager reads the list at the bottom of the customer's page. Rows cannot be changed or deleted. If a row cannot be written the save still stands, and the page says the change was not added to the list.
+
+The manager's form sends the ampere only for an ampere billing type and the fixed amount only for fixed-monthly: the values a customer keeps for another billing type are left as they are (the ampere prints on the bill).
+
 ## Data model
 
 Core tables (see [`db/schema.sql`](db/schema.sql)):
@@ -118,6 +124,7 @@ Core tables (see [`db/schema.sql`](db/schema.sql)):
 - `bills` — final approved monthly charges per customer (`amount`, `paid_amount`, `remaining_amount`, price snapshots)
 - `payments` — cash/other payments applied against bills
 - `corrections` — every correction of a posted reading, a payment or a paid amount, with its reason; rows cannot be updated or deleted
+- `customer_changes` — every change to a customer's details (name, phone, billing type, ampere, discount…): what changed, when, by whom; rows cannot be updated or deleted
 - `qr_collection_logs` — collector scan → employee validation handoff. Confirming a log goes through `validate_qr_collection()`: the payment and the log's status change together or not at all, and dollars are converted at that month's `monthly_kwh_tariffs.usd_rate`
 - `generator_monthly_readings` — generator kWh output per month/region, used for loss analysis
 - `billing_settings` — one row: bill rounding, and `dollar_rate` (LBP for 1 USD, 87 000 to start with). The dollar rate only shows amounts in dollars on the manager home and the Today page, and measures the "bill above 1 000 USD" alert; manager and employee can change it. No bill or payment is calculated with it: a printed bill's USD line and a collector's dollars use the month's own `monthly_kwh_tariffs.usd_rate`

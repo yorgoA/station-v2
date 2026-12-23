@@ -327,6 +327,34 @@ before update or delete on corrections
 for each row execute function block_corrections_mutation();
 
 -- ==========
+-- The history of changes to a customer's details (name, phone, billing type,
+-- ampere, discount...). The app writes one row per save that changes something.
+-- ==========
+create table if not exists customer_changes (
+  id uuid primary key default gen_random_uuid(),
+  customer_id uuid not null references customers(id) on delete restrict,
+  -- [{ "field": "phone", "before": "03 111 222", "after": "03 999 888" }, ...]
+  changes jsonb not null check (jsonb_typeof(changes) = 'array'),
+  actor_user_id uuid references app_users(id),
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_customer_changes_customer on customer_changes(customer_id, created_at desc);
+
+create or replace function block_customer_changes_mutation()
+returns trigger
+language plpgsql
+as $$
+begin
+  raise exception 'the history of customer changes cannot be changed';
+end;
+$$;
+
+create or replace trigger trg_block_customer_changes_mutation
+before update or delete on customer_changes
+for each row execute function block_customer_changes_mutation();
+
+-- ==========
 -- Collector scan handover logs (pending -> validated)
 -- ==========
 create table if not exists qr_collection_logs (
@@ -1646,3 +1674,4 @@ alter table generator_monthly_readings enable row level security;
 alter table billing_month_locks enable row level security;
 alter table billing_settings enable row level security;
 alter table corrections enable row level security;
+alter table customer_changes enable row level security;

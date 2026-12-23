@@ -29,14 +29,6 @@ type CustomerDetails = {
   isMonitor?: boolean;
   linkedCustomers?: Array<{ id: string; fullName: string; customerNumber: string }>;
 };
-type AuditChange = { field: string; before: string; after: string };
-type AuditEntry = {
-  id: string;
-  modifiedAt: string;
-  section: "customer_info";
-  rowKey?: string;
-  changes: AuditChange[];
-};
 
 export default function ManagerCustomerDetailsPage({ params }: Props) {
   const [customer, setCustomer] = useState<CustomerDetails | null>(null);
@@ -71,11 +63,10 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
   const [discountValue, setDiscountValue] = useState("0");
   const [discountPercent, setDiscountPercent] = useState("0");
 
-  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
-  const [selectedAudit, setSelectedAudit] = useState<AuditEntry | null>(null);
   const [loading, setLoading] = useState(true);
 
-  const auditStorageKey = `station_v2_manager_customer_audit:${params.customerId}`;
+  /** Goes up after each save, so the lists below read the new change. */
+  const [savedCount, setSavedCount] = useState(0);
 
   useEffect(() => {
     fetch("/api/customers?region=all")
@@ -142,34 +133,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
     [allCustomers, customer?.id]
   );
 
-  useEffect(() => {
-    const raw = window.localStorage.getItem(auditStorageKey);
-    if (!raw) return;
-    try {
-      setAuditEntries(JSON.parse(raw) as AuditEntry[]);
-    } catch {
-      setAuditEntries([]);
-    }
-  }, [auditStorageKey]);
-
-  useEffect(() => {
-    window.localStorage.setItem(auditStorageKey, JSON.stringify(auditEntries));
-  }, [auditEntries, auditStorageKey]);
-
-  function addAudit(section: AuditEntry["section"], rowKey: string | undefined, changes: AuditChange[]) {
-    if (changes.length === 0) return;
-    setAuditEntries((prev) => [
-      {
-        id: `audit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        modifiedAt: new Date().toLocaleString(),
-        section,
-        rowKey,
-        changes
-      },
-      ...prev
-    ]);
-  }
-
   if (loading) {
     return (
       <AppShell title="Loading..." navItems={managerNavItems}>
@@ -212,58 +175,6 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
       setMessage("Confirm the new box/building name above before saving.");
       return;
     }
-    const before = customer;
-    const changes: AuditChange[] = [];
-    if (fullName !== before.fullName)
-      changes.push({ field: "fullName", before: before.fullName, after: fullName });
-    if (customerNumber !== before.customerNumber)
-      changes.push({ field: "customerNumber", before: before.customerNumber, after: customerNumber });
-    if (phone !== (before.phone ?? ""))
-      changes.push({ field: "phone", before: before.phone ?? "", after: phone });
-    if (boxNumber !== (before.boxNumber ?? ""))
-      changes.push({ field: "boxNumber", before: before.boxNumber ?? "", after: boxNumber });
-    if (building !== (before.building ?? ""))
-      changes.push({ field: "building", before: before.building ?? "", after: building });
-    if (status !== before.status) changes.push({ field: "status", before: before.status, after: status });
-    if (billingPlan !== before.billingType) {
-      changes.push({ field: "billingType", before: before.billingType, after: billingPlan });
-    }
-    if (subscribedAmpere !== String(before.subscribedAmpere ?? "")) {
-      changes.push({
-        field: "subscribedAmpere",
-        before: String(before.subscribedAmpere ?? ""),
-        after: subscribedAmpere
-      });
-    }
-    if (fixedMonthlyAmount !== String(before.fixedMonthlyAmount || "")) {
-      changes.push({
-        field: "fixedMonthlyAmount",
-        before: String(before.fixedMonthlyAmount || ""),
-        after: fixedMonthlyAmount
-      });
-    }
-    if (startingCounter !== String(before.startingCounter ?? 0)) {
-      changes.push({
-        field: "startingCounter",
-        before: String(before.startingCounter ?? 0),
-        after: startingCounter
-      });
-    }
-    if (discountValueNum !== (before.discountValue ?? 0)) {
-      changes.push({
-        field: "discountValue",
-        before: String(before.discountValue ?? 0),
-        after: String(discountValueNum)
-      });
-    }
-    if (discountPercentNum !== (before.discountPercent ?? 0)) {
-      changes.push({
-        field: "discountPercent",
-        before: String(before.discountPercent ?? 0),
-        after: String(discountPercentNum)
-      });
-    }
-
     const response = await fetch(`/api/customers/${params.customerId}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -276,9 +187,12 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         building,
         status,
         billingPlan,
+        // Sent only when the billing type uses them and the form shows them. The values kept
+        // for another billing type are left as they are: saving a phone must not erase an
+        // ampere (it prints on the bill) or a fixed amount the form does not even show.
         subscribedAmpere:
-          billingPlan === "amp-only" || billingPlan === "both" ? Number(subscribedAmpere) : null,
-        fixedMonthlyAmount: billingPlan === "fixed-monthly" ? Number(fixedMonthlyAmount) : 0,
+          billingPlan === "amp-only" || billingPlan === "both" ? Number(subscribedAmpere) : undefined,
+        fixedMonthlyAmount: billingPlan === "fixed-monthly" ? Number(fixedMonthlyAmount) : undefined,
         startingCounter:
           customer.isMonitor || billingPlan === "both" ? Number(startingCounter || "0") : undefined,
         linkedCustomerIds: customer.isMonitor ? selectedLinkedIds : undefined,
@@ -286,7 +200,7 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         discountPercent: discountPercentNum
       })
     });
-    const payload = (await response.json()) as { error?: string };
+    const payload = (await response.json()) as { error?: string; historyKept?: boolean };
     if (!response.ok) {
       setMessage(payload.error ?? "Failed to save customer info.");
       return;
@@ -303,8 +217,11 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
             status,
             billingType: billingPlan,
             subscribedAmpere:
-              billingPlan === "amp-only" || billingPlan === "both" ? Number(subscribedAmpere) : null,
-            fixedMonthlyAmount: billingPlan === "fixed-monthly" ? Number(fixedMonthlyAmount) : 0,
+              billingPlan === "amp-only" || billingPlan === "both"
+                ? Number(subscribedAmpere)
+                : prev.subscribedAmpere,
+            fixedMonthlyAmount:
+              billingPlan === "fixed-monthly" ? Number(fixedMonthlyAmount) : prev.fixedMonthlyAmount,
             startingCounter:
               customer.isMonitor || billingPlan === "both"
                 ? Number(startingCounter || "0")
@@ -317,9 +234,13 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
           }
         : prev
     );
-    addAudit("customer_info", undefined, changes);
+    setSavedCount((count) => count + 1);
     setIsEditingInfo(false);
-    setMessage("Customer info saved.");
+    setMessage(
+      payload.historyKept === false
+        ? "Customer info saved. The change could not be added to the list of changes below."
+        : "Customer info saved."
+    );
   }
 
   return (
@@ -672,84 +593,7 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
         </div>
       </div>
 
-      <CustomerAccountCards customerId={params.customerId} />
-
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>Changes to the customer&apos;s details</h3>
-        <p className="muted" style={{ marginTop: 0 }}>
-          Changes made to the details above from this browser. Corrections of bills and payments are in the
-          Corrections list.
-        </p>
-        <table>
-          <thead>
-            <tr>
-              <th>When</th>
-              <th>Section</th>
-              <th>Row</th>
-              <th>Fields</th>
-              <th>Action</th>
-            </tr>
-          </thead>
-          <tbody>
-            {auditEntries.length === 0 ? (
-              <tr>
-                <td colSpan={5} className="muted">
-                  No modifications logged yet.
-                </td>
-              </tr>
-            ) : (
-              auditEntries.map((entry) => (
-                <tr key={entry.id}>
-                  <td>{entry.modifiedAt}</td>
-                  <td>{entry.section}</td>
-                  <td>{entry.rowKey ?? "-"}</td>
-                  <td>{entry.changes.length}</td>
-                  <td>
-                    <button type="button" onClick={() => setSelectedAudit(entry)}>
-                      View
-                    </button>
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-
-      {selectedAudit ? (
-        <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Modification details">
-          <div className="modal-card">
-            <h3 style={{ marginTop: 0 }}>Modification Details</h3>
-            <p className="muted">
-              {selectedAudit.modifiedAt} • {selectedAudit.section}{" "}
-              {selectedAudit.rowKey ? `• ${selectedAudit.rowKey}` : ""}
-            </p>
-            <table>
-              <thead>
-                <tr>
-                  <th>Field</th>
-                  <th>Before</th>
-                  <th>After</th>
-                </tr>
-              </thead>
-              <tbody>
-                {selectedAudit.changes.map((change, index) => (
-                  <tr key={`${selectedAudit.id}-${index}`}>
-                    <td>{change.field}</td>
-                    <td>{change.before}</td>
-                    <td>{change.after}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <div className="card-actions-right">
-              <button type="button" className="danger-btn" onClick={() => setSelectedAudit(null)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      ) : null}
+      <CustomerAccountCards customerId={params.customerId} refreshKey={savedCount} />
     </AppShell>
   );
 }
