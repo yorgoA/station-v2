@@ -2370,6 +2370,11 @@ a.glance-tile.is-link:focus-visible {
   .check-photo {
     width: 100%;
   }
+
+  /* The customer's bills and payments: these columns are in the opened line. */
+  .account-wide {
+    display: none;
+  }
 }
 
 .check-queue {

@@ -18,6 +18,8 @@ export type ManagerListScope = {
 
 export type ManagerBillRow = {
   id: string;
+  /** Opens the customer's page, where a bill or a payment is corrected. */
+  customerId: string;
   customerNumber: string;
   customerName: string;
   regionName: string;
@@ -38,6 +40,7 @@ export type ManagerPaymentRow = {
   id: string;
   /** The day the money came in, "YYYY-MM-DD"; null when it was not recorded. */
   receivedDayKey: string | null;
+  customerId: string;
   customerNumber: string;
   customerName: string;
   regionName: string;

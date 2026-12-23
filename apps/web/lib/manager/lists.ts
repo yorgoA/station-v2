@@ -30,7 +30,7 @@ export type ManagerListOptions = { monthKey?: string | null; regionCode?: string
 
 type Scope = ManagerListScope & { allRegions: RegionRow[]; onlyRegion: RegionRow | null };
 
-type CustomerRef = { customer_number: string | null; full_name: string | null };
+type CustomerRef = { id: string; customer_number: string | null; full_name: string | null };
 type BillRow = {
   id: string;
   month_key: string;
@@ -56,7 +56,7 @@ type PaymentRow = {
 type FreeBillRow = {
   region_id: string;
   consumption_kwh: Amount;
-  customers: Joined<CustomerRef & { is_free_customer: boolean | null }>;
+  customers: Joined<Omit<CustomerRef, "id"> & { is_free_customer: boolean | null }>;
 };
 
 /** The month and region a list is for. With no month asked, the newest month with bills. */
@@ -93,7 +93,7 @@ function regionNamer(scope: Scope): (id: string) => string {
 }
 
 const BILL_COLUMNS =
-  "id, month_key, region_id, amount, paid_amount, remaining_amount, consumption_kwh, customers!inner(customer_number, full_name)";
+  "id, month_key, region_id, amount, paid_amount, remaining_amount, consumption_kwh, customers!inner(id, customer_number, full_name)";
 
 /**
  * "month": every bill of the month with an amount to pay (a free customer or
@@ -123,6 +123,7 @@ export async function buildBillsList(
     const customer = joined(bill.customers);
     return {
       id: bill.id,
+      customerId: customer?.id ?? "",
       customerNumber: customer?.customer_number ?? "",
       customerName: customer?.full_name ?? "Unknown customer",
       regionName: regionName(bill.region_id),
@@ -154,7 +155,7 @@ export async function buildPaymentsList(
       const query = supabase
         .from("payments")
         .select(
-          "id, bill_id, amount, method, receipt_image_url, received_on, notes, created_at, customers!inner(customer_number, full_name), bills!inner(month_key, region_id)"
+          "id, bill_id, amount, method, receipt_image_url, received_on, notes, created_at, customers!inner(id, customer_number, full_name), bills!inner(month_key, region_id)"
         )
         .eq("bills.month_key", scope.monthKey);
       return (scope.onlyRegion ? query.eq("bills.region_id", scope.onlyRegion.id) : query)
@@ -201,6 +202,7 @@ export async function buildPaymentsList(
     return {
       id: payment.id,
       receivedDayKey: receivedDayKey(payment),
+      customerId: customer?.id ?? "",
       customerNumber: customer?.customer_number ?? "",
       customerName: customer?.full_name ?? "Unknown customer",
       regionName: regionName(bill?.region_id ?? ""),
