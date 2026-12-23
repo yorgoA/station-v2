@@ -8,6 +8,8 @@ import type {
   AccountPayment,
   CorrectionRequest,
   CustomerAccount,
+  DetailChange,
+  DetailField,
   ReadingCorrectionResult
 } from "../../../../lib/types/corrections";
 import { Money, dayLabel, monthLabel } from "../../_lists/list-kit";
@@ -35,13 +37,48 @@ function whenLabel(iso: string): string {
   });
 }
 
+const DETAIL_LABELS: Record<DetailField, string> = {
+  fullName: "Name",
+  customerNumber: "Customer number",
+  phone: "Phone",
+  boxNumber: "Box",
+  building: "Building",
+  status: "Status",
+  billingType: "Billing type",
+  subscribedAmpere: "Subscribed ampere",
+  fixedMonthlyAmount: "Fixed monthly amount",
+  startingCounter: "Starting counter",
+  discountValue: "Discount",
+  discountPercent: "Discount %",
+  linkedCustomers: "Linked customers"
+};
+
+/** A detail as the page shows it; an empty one reads "nothing". */
+function detailText(field: DetailField, value: DetailChange["before"]): string {
+  if (value === null || value === "") return "nothing";
+  if (typeof value !== "number") return value;
+  if (field === "fixedMonthlyAmount" || field === "discountValue") return formatLbp(value);
+  if (field === "discountPercent") return `${formatNumber(value, { maxDecimals: 2 })} %`;
+  if (field === "subscribedAmpere") return `${formatNumber(value, { maxDecimals: 2 })} A`;
+  if (field === "startingCounter") return formatKwh(value);
+  return formatNumber(value, { maxDecimals: 2 });
+}
+
 /**
  * The bills and payments of one customer, with the corrections the manager can
  * make: a wrong reading on the latest bill, a payment recorded in the app, or
  * what an old-system bill counts as paid. Each one asks for a reason and is
- * kept, before and after, in the Corrections list at the bottom.
+ * kept, before and after, in the Corrections list. The last list shows the
+ * changes made to the customer's details; `refreshKey` changes when the page
+ * above has just saved some.
  */
-export function CustomerAccountCards({ customerId }: { customerId: string }) {
+export function CustomerAccountCards({
+  customerId,
+  refreshKey = 0
+}: {
+  customerId: string;
+  refreshKey?: number;
+}) {
   const [account, setAccount] = useState<CustomerAccount | null>(null);
   const [loadError, setLoadError] = useState(false);
   const requestRef = useRef(0);
@@ -79,7 +116,7 @@ export function CustomerAccountCards({ customerId }: { customerId: string }) {
 
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, refreshKey]);
 
   if (loadError && !account) {
     return (
@@ -801,6 +838,49 @@ export function CustomerAccountCards({ customerId }: { customerId: string }) {
                     <td>{correctionText(correction)}</td>
                     <td>{correction.reason}</td>
                     <td className="account-wide">{correction.by ?? "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      <div className="card">
+        <div className="check-head">
+          <div>
+            <h3 className="check-title">Changes to the customer&apos;s details</h3>
+            <p className="muted check-text">
+              Every change made to the details at the top of this page, by the manager or the employee. This
+              list cannot be changed.
+            </p>
+          </div>
+        </div>
+        {account.detailChanges.length === 0 ? (
+          <p className="glance-quiet">No change was made to this customer&apos;s details.</p>
+        ) : (
+          <div className="list-table-wrap">
+            <table className="check-table">
+              <thead>
+                <tr>
+                  <th>When</th>
+                  <th>What changed</th>
+                  <th>By</th>
+                </tr>
+              </thead>
+              <tbody>
+                {account.detailChanges.map((entry) => (
+                  <tr key={entry.id}>
+                    <td>{whenLabel(entry.at)}</td>
+                    <td>
+                      {entry.changes.map((change) => (
+                        <div key={change.field}>
+                          {DETAIL_LABELS[change.field]}: {detailText(change.field, change.before)} →{" "}
+                          <strong>{detailText(change.field, change.after)}</strong>
+                        </div>
+                      ))}
+                    </td>
+                    <td>{entry.by ?? "—"}</td>
                   </tr>
                 ))}
               </tbody>

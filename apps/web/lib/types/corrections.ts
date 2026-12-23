@@ -68,6 +68,33 @@ export type AccountCorrection =
   | (CorrectionBase & { kind: "payment"; before: PaymentState; after: PaymentState })
   | (CorrectionBase & { kind: "paid_amount"; before: PaidState; after: PaidState });
 
+/** The details of a customer whose changes are kept (migration 019). */
+export type DetailField =
+  | "fullName"
+  | "customerNumber"
+  | "phone"
+  | "boxNumber"
+  | "building"
+  | "status"
+  | "billingType"
+  | "subscribedAmpere"
+  | "fixedMonthlyAmount"
+  | "startingCounter"
+  | "discountValue"
+  | "discountPercent"
+  | "linkedCustomers";
+
+export type DetailValue = string | number | null;
+export type DetailChange = { field: DetailField; before: DetailValue; after: DetailValue };
+
+/** One save that changed a customer's details. */
+export type AccountDetailChange = {
+  id: string;
+  at: string;
+  by: string | null;
+  changes: DetailChange[];
+};
+
 export type CustomerAccount = {
   customer: { id: string; customerNumber: string; fullName: string };
   dollarRate: number;
@@ -76,6 +103,8 @@ export type CustomerAccount = {
   bills: AccountBill[];
   payments: AccountPayment[];
   corrections: AccountCorrection[];
+  /** Changes to the customer's details, latest first. Empty until migration 019 is installed. */
+  detailChanges: AccountDetailChange[];
 };
 
 /** The answer to a reading preview or correction. */

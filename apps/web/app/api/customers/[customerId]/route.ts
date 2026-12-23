@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
+import { keepCustomerChange, readCustomerDetails } from "../../../../lib/manager/customer-changes";
 
 const EMPLOYEE_EDITABLE_CUSTOMER_FIELDS = new Set(["phone", "boxNumber", "building", "status"]);
 
@@ -183,6 +184,8 @@ export async function PATCH(request: Request, { params }: { params: { customerId
     const customerId = params.customerId;
 
     if (body.section === "customer") {
+      // Read before anything is written, so the history shows what the save really changed.
+      const detailsBefore = await readCustomerDetails(supabase, customerId);
       const payload: Record<string, unknown> = {};
       if (body.fullName !== undefined) payload.full_name = body.fullName;
       if (body.customerNumber !== undefined) payload.customer_number = body.customerNumber;
@@ -331,7 +334,12 @@ export async function PATCH(request: Request, { params }: { params: { customerId
       }
       const { error } = await supabase.from("customers").update(payload).eq("id", customerId);
       if (error) return NextResponse.json({ error: error.message }, { status: 500 });
-      return NextResponse.json({ ok: true });
+      const historyKept = await keepCustomerChange(supabase, {
+        customerId,
+        before: detailsBefore,
+        actorUserId: auth.actor.appUserId
+      });
+      return NextResponse.json({ ok: true, historyKept });
     }
 
     // Bills and payments are never written here: the manager corrects them with a

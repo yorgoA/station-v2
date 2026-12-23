@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { parseMeterPhotoRef } from "../billing/meter-photos";
 import { receivedDayKey } from "../payments/received-day";
 import { readDollarRate } from "../settings/dollar-rate-store";
+import { readCustomerChanges } from "./customer-changes";
 import { joined, money, num, readAll, type Amount, type Joined } from "../today/rows";
 import type {
   AccountBill,
@@ -12,8 +13,8 @@ import type {
 } from "../types/corrections";
 
 /**
- * One customer's bills, payments and corrections, as the manager's customer
- * page shows them. Read-only: every amount is a column of a bill or a payment.
+ * One customer's bills, payments, corrections and detail changes, as the
+ * manager's customer page shows them. Read-only: every amount is a column of a bill or a payment.
  * The corrections themselves are made by the database (migration 018).
  */
 
@@ -74,7 +75,7 @@ export async function buildCustomerAccount(
   if (customerResult.error) throw new Error(`Reading the customer failed: ${customerResult.error.message}`);
   if (!customerResult.data) return null;
 
-  const [billRows, paymentRows, itemRows, correctionsResult, dollarRate] = await Promise.all([
+  const [billRows, paymentRows, itemRows, correctionsResult, dollarRate, detailChanges] = await Promise.all([
     readAll<BillRow>("the customer's bills", (from, to) =>
       supabase
         .from("bills")
@@ -110,7 +111,8 @@ export async function buildCustomerAccount(
       .eq("customer_id", customerId)
       .order("created_at", { ascending: false })
       .limit(200),
-    readDollarRate(supabase)
+    readDollarRate(supabase),
+    readCustomerChanges(supabase, customerId)
   ]);
 
   let correctionsInstalled = true;
@@ -222,6 +224,7 @@ export async function buildCustomerAccount(
     correctionsInstalled,
     bills,
     payments,
-    corrections
+    corrections,
+    detailChanges
   };
 }
