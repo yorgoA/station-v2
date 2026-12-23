@@ -6,6 +6,7 @@ import { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
+import { portalHere, portalLogoutUrl } from "../../lib/portal";
 import { BuildBadge } from "./build-badge";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -275,6 +276,12 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
   }, [accessZone, router, supabase]);
 
   async function handleLogout() {
+    // With the portal, signing out happens there: it ends the session of every app at once.
+    const portal = portalHere();
+    if (portal) {
+      window.location.assign(portalLogoutUrl(portal));
+      return;
+    }
     await supabase.auth.signOut();
     router.push("/login");
     router.refresh();

@@ -1,5 +1,6 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { createServerClient } from "@supabase/ssr";
+import { portalFor } from "../portal";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabasePublishableKey =
@@ -20,7 +21,10 @@ function createSupabaseRouteClient() {
     );
   }
   const cookieStore = cookies();
+  // On a subdomain of the portal, the session cookie is shared with it (see lib/portal.ts).
+  const portal = portalFor(headers().get("host"));
   return createServerClient(supabaseUrl, supabasePublishableKey, {
+    ...(portal ? { cookieOptions: { domain: portal.cookieDomain } } : {}),
     cookies: {
       getAll() {
         return cookieStore.getAll();
