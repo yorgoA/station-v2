@@ -18,6 +18,9 @@ async function contextFor(role: "manager" | "employee" | "collector") {
   });
 }
 
+/** An id no month of readings has: these checks never reach real data. */
+const NO_SUCH_BATCH = "00000000-0000-4000-8000-000000000000";
+
 test.describe("unauthenticated", () => {
   test("GET /api/customers is rejected without a session", async ({ request }) => {
     const res = await request.get("/api/customers");
@@ -45,6 +48,18 @@ test.describe("unauthenticated", () => {
       expect(res.status()).toBe(401);
     });
   }
+
+  test("the manager's check of the readings is rejected without a session", async ({ request }) => {
+    const res = await request.get(`/api/billing/batches/${NO_SUCH_BATCH}/check`);
+    expect(res.status()).toBe(401);
+  });
+
+  test("correcting a reading is rejected without a session", async ({ request }) => {
+    const res = await request.post(`/api/billing/batches/${NO_SUCH_BATCH}/readings`, {
+      data: { itemId: NO_SUCH_BATCH, newCounter: 1 }
+    });
+    expect(res.status()).toBe(401);
+  });
 });
 
 test.describe("role boundaries", () => {
@@ -71,6 +86,25 @@ test.describe("role boundaries", () => {
         await ctx.dispose();
       });
     }
+  }
+
+  for (const role of ["employee", "collector"] as const) {
+    test(`${role} cannot open the manager's check of the readings`, async () => {
+      const ctx = await contextFor(role);
+      const res = await ctx.get(`/api/billing/batches/${NO_SUCH_BATCH}/check`);
+      expect(res.status()).toBe(403);
+      await ctx.dispose();
+    });
+
+    // Refused on the role alone, before anything is read or written.
+    test(`${role} cannot correct a reading`, async () => {
+      const ctx = await contextFor(role);
+      const res = await ctx.post(`/api/billing/batches/${NO_SUCH_BATCH}/readings`, {
+        data: { itemId: NO_SUCH_BATCH, newCounter: 1 }
+      });
+      expect(res.status()).toBe(403);
+      await ctx.dispose();
+    });
   }
 
   test("employee cannot read the manager's month at a glance", async () => {

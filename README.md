@@ -75,6 +75,26 @@ Enforced by a Postgres trigger (`validate_billing_batch_transition`) on `billing
 - Approving is a single atomic transaction (`approve_billing_batch()`): a missing kWh tariff, or any item that can't be priced (e.g. a customer with no `subscribed_ampere` on amp-based billing), aborts the whole approval — no partial/wrong bills are ever written.
 - `bills` rows are separately protected once written: `block_bill_pricing_mutation` blocks any change to `amount`/`consumption_kwh`/counters/price snapshots and blocks deletion outright, while still allowing `paid_amount`/`remaining_amount`/`status` updates for the payments flow.
 
+### The manager's check before posting
+
+The manager does not approve the readings one by one. `/manager/approvals/[batchId]` lists only the lines worth a look, with the kWh, last month's kWh and the bill each line gives, and one button posts the bills. A line is listed when:
+
+- a paying customer with a meter consumed **nothing** (unless nothing is what they usually consume),
+- the consumption is **3 times more or 3 times less** than the customer's usual, and at least 50 kWh away from it. The usual is the middle value of the customer's last 3 bills,
+- the employee asks to **change a fixed monthly amount**,
+- the manager **sent the line back** earlier and the employee has answered,
+- the bill **cannot be made** (no monthly amount or no ampere on the customer): this stops the posting.
+
+Free customers and monitor meters are never listed: they are not charged and their reading is optional. The three numbers live in `CHECK_RULES` (`apps/web/lib/billing/readings-check.ts`).
+
+From an opened line the manager sees the meter photo and can:
+
+- **correct the counter** (`POST /api/billing/batches/[batchId]/readings`). Only the counter changes; the consumption follows from it and the bill is priced at posting like every other line. Each correction adds a line to the approvals history (`billing_batch_events`),
+- **answer an amount change**,
+- **send the line back** to the employee with a note.
+
+The page shows the number of bills, the kWh and the total against the month before. Those amounts are worked out by `calculateBillAmount()` (`apps/web/lib/reports/pricing.ts`), the TypeScript mirror of `approve_billing_batch()`: keep the two in sync. Nothing is priced differently: posting still goes through `approve_billing_batch()`.
+
 **Known gap:** there's currently no way to add a missed reading to a batch that's already `approved_posted` — a manager must ensure all readings are in before approving. A correction/adjustment flow for this is a planned fast-follow, not yet built.
 
 ## Data model
