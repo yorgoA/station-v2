@@ -2,7 +2,12 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "../../_components/app-shell";
-import { isStationCode, type StationCode, type StationFilter } from "../../../lib/constants/stations";
+import {
+  isStationCode,
+  stationLabel,
+  type StationCode,
+  type StationFilter
+} from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type PrintBatch = {
@@ -110,7 +115,7 @@ export default function BillingPrintPage() {
         return (
           <div className="card" key={batch.id}>
             <h3 style={{ marginTop: 0 }}>
-              {batch.monthKey} - {batch.region}
+              {batch.monthKey} - {stationLabel(batch.region)}
             </h3>
             <p className="muted">Status: {statusLabel(batch.status)}</p>
             <button

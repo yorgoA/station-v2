@@ -8,7 +8,7 @@ import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { MultiSelect } from "../../../_components/multi-select";
 import { formatLbp, formatNumber } from "../../../../lib/format";
 import { CustomerAccountCards } from "./account";
-import { type StationCode } from "../../../../lib/constants/stations";
+import { stationLabel, type StationCode } from "../../../../lib/constants/stations";
 
 type Props = { params: { customerId: string } };
 
@@ -477,7 +477,7 @@ export default function ManagerCustomerDetailsPage({ params }: Props) {
             </div>
             <div>
               <p className="muted">Region</p>
-              <p>{customer.region}</p>
+              <p>{stationLabel(customer.region)}</p>
             </div>
             <div>
               <p className="muted">Box</p>

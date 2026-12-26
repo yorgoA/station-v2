@@ -9,7 +9,7 @@ import { monthKeyFromDate } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { shrinkPhoto } from "../../../lib/images/shrink-photo";
-import { type StationFilter } from "../../../lib/constants/stations";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type CustomerOption = { id: string; customerNumber: string; fullName: string; isMonitor?: boolean };
@@ -442,7 +442,7 @@ export default function EmployeePaymentsPage() {
                 <td>{p.isAdvance ? "Next bill (advance)" : p.date.slice(0, 7)}</td>
                 <td>{p.receivedOn || "-"}</td>
                 <td>{p.customerName}</td>
-                <td>{p.region}</td>
+                <td>{stationLabel(p.region)}</td>
                 <td>{formatLbp(p.amount)}</td>
                 <td>{p.receipt}</td>
                 <td>

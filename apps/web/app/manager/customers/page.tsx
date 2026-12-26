@@ -12,7 +12,7 @@ import {
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
-import { type StationFilter } from "../../../lib/constants/stations";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type ManagerCustomerRow = {
@@ -293,7 +293,7 @@ export default function ManagerCustomersPage() {
               >
                 <td>{customer.fullName}</td>
                 <td>{customer.customerNumber}</td>
-                <td>{customer.region}</td>
+                <td>{stationLabel(customer.region)}</td>
                 <td>{customer.billingType}</td>
                 <td>{customer.phone}</td>
                 <td>{customer.building}</td>

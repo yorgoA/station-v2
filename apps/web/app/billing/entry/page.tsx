@@ -29,7 +29,7 @@ import { formatLbp } from "../../../lib/format";
 import { blobToDataUrl, dataUrlToBlob, shrinkPhoto } from "../../../lib/images/shrink-photo";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
-import { isStationFilter, type StationFilter } from "../../../lib/constants/stations";
+import { isStationFilter, stationLabel, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type RowErrors = {
@@ -537,14 +537,14 @@ function BillingEntryContent() {
         setValidatedFixRows({});
         setSubmitAttempted(false);
         if (mapped.length === 0) {
-          setBanner(`No customers found for ${monthKey} / ${regionFilter}.`);
+          setBanner(`No customers found for ${monthKey} / ${stationLabel(regionFilter)}.`);
         } else if (parsedDraftRows.length > 0) {
           setBanner(
-            `Loaded saved draft for ${monthKey} / ${regionFilter} and refreshed latest customer rows.`
+            `Loaded saved draft for ${monthKey} / ${stationLabel(regionFilter)} and refreshed latest customer rows.`
           );
         } else {
           setBanner(
-            `Previous counters auto-loaded for ${monthKey} / ${regionFilter}. Enter current month counters.`
+            `Previous counters auto-loaded for ${monthKey} / ${stationLabel(regionFilter)}. Enter current month counters.`
           );
         }
       })
@@ -870,7 +870,7 @@ function BillingEntryContent() {
                       {row.customerNumber ? `(${row.customerNumber})` : ""}
                     </strong>
                     <p className="muted">
-                      Region: {row.regionCode} | Billing type: {row.billingType} | Free:{" "}
+                      Region: {stationLabel(row.regionCode)} | Billing type: {row.billingType} | Free:{" "}
                       {row.isFreeCustomer ? "yes" : "no"} | Monitor: {row.isMonitor ? "yes" : "no"}
                       {row.billingType === "amp-only" || row.billingType === "both" ? (
                         <>

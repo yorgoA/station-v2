@@ -6,7 +6,7 @@ import { AppShell } from "../../../_components/app-shell";
 import { employeeNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { formatLbp } from "../../../../lib/format";
-import { type StationCode } from "../../../../lib/constants/stations";
+import { stationLabel, type StationCode } from "../../../../lib/constants/stations";
 type Props = { params: { customerId: string } };
 
 export default function EmployeeCustomerDetailsPage({ params }: Props) {
@@ -346,7 +346,7 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
             </div>
             <div>
               <p className="muted">Region</p>
-              <p>{customer.region}</p>
+              <p>{stationLabel(customer.region)}</p>
             </div>
             <div>
               <p className="muted">Billing Type</p>

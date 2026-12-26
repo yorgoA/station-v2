@@ -8,7 +8,7 @@ import { type EmployeeRegion } from "../../../lib/types/employee";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatLbp, formatNumber } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
-import { type StationCode, type StationFilter } from "../../../lib/constants/stations";
+import { stationLabel, type StationCode, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type CollectorCustomer = {
@@ -317,7 +317,9 @@ export default function CollectorDashboardPage() {
       }
       const match = customers.find((c) => c.customerNumber.toLowerCase() === customerNumber.toLowerCase());
       if (!match) {
-        setCameraMsg(`Customer ${customerNumber} isn't in the list for ${monthKey} / ${regionFilter}.`);
+        setCameraMsg(
+          `Customer ${customerNumber} isn't in the list for ${monthKey} / ${stationLabel(regionFilter)}.`
+        );
         return;
       }
       setCameraMsg("");

@@ -7,7 +7,7 @@ import { employeeNavItems } from "../../_components/role-nav";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatNumber } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
-import { type StationCode, type StationFilter } from "../../../lib/constants/stations";
+import { stationLabel, type StationCode, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
 type QrCollectionLog = {
@@ -288,7 +288,7 @@ export default function EmployeeReviewQrPage() {
               </div>
               <div>
                 <p className="muted">Region</p>
-                <p>{selectedLog.region}</p>
+                <p>{stationLabel(selectedLog.region)}</p>
               </div>
               <div>
                 <p className="muted">Bill Month</p>
