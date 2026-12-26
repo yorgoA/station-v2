@@ -8,12 +8,20 @@ import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { isReadingComplete } from "../../../lib/billing/billing-types";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
+import {
+  STATION_CODES,
+  isStationFilter,
+  stationLabel,
+  type StationCode,
+  type StationFilter
+} from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 function BillingPreviewContent() {
   const searchParams = useSearchParams();
   const [monthKey, setMonthKey] = useState(CURRENT_MONTH_KEY);
   const months = useAvailableMonths();
-  const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
+  const [regionFilter, setRegionFilter] = useState<StationFilter>("all");
   const [filteredRows, setFilteredRows] = useState<BillingEntryRow[]>([]);
   const [workflowStatusByPeriod, setWorkflowStatusByPeriod] = useState<Map<string, string>>(() => new Map());
   const [rowsToCorrectByPeriod, setRowsToCorrectByPeriod] = useState<Record<string, number>>({});
@@ -22,7 +30,6 @@ function BillingPreviewContent() {
     title: string;
     rows: BillingEntryRow[];
   }>({ open: false, title: "", rows: [] });
-  const regionOptions: Array<"mrah" | "printania"> = ["mrah", "printania"];
   const periodKey = `${monthKey}|${regionFilter}`;
   const [entryWindowOpen, setEntryWindowOpen] = useState(false);
   const [unlockDateLabel, setUnlockDateLabel] = useState("");
@@ -74,7 +81,7 @@ function BillingPreviewContent() {
     if (qMonth && /^\d{4}-\d{2}$/.test(qMonth)) {
       setMonthKey(qMonth);
     }
-    if (qRegion === "all" || qRegion === "mrah" || qRegion === "printania") {
+    if (isStationFilter(qRegion)) {
       setRegionFilter(qRegion);
     }
   }, [searchParams]);
@@ -189,7 +196,7 @@ function BillingPreviewContent() {
     return rowsToCorrectByPeriod[targetPeriodKey] ?? 0;
   }
 
-  function getRegionStatus(region: "mrah" | "printania") {
+  function getRegionStatus(region: StationCode) {
     const regionPeriodKey = `${monthKey}|${region}`;
     const regionRows = (() => {
       if (typeof window === "undefined") return [];
@@ -316,16 +323,15 @@ function BillingPreviewContent() {
           <select
             id="preview-region-filter"
             value={regionFilter}
-            onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+            onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
           >
             <option value="all">All regions</option>
-            <option value="mrah">Mrah</option>
-            <option value="printania">Printania</option>
+            <StationOptions />
           </select>
         </label>
       </div>
       {regionFilter === "all" ? (
-        regionOptions.map((region) => {
+        STATION_CODES.map((region) => {
           const info = getRegionStatus(region);
           const rowsToCorrectCount =
             info.regionTone === "changes" ? readRowsToCorrectCount(info.regionPeriodKey) : 0;
@@ -334,7 +340,7 @@ function BillingPreviewContent() {
               <div className="row-between">
                 <div>
                   <p className="muted" style={{ marginTop: 0, marginBottom: 8 }}>
-                    {region === "mrah" ? "Mrah" : "Printania"} status
+                    {stationLabel(region)} status
                   </p>
                   <h3 style={{ margin: 0 }}>{info.regionTitle}</h3>
                 </div>
@@ -379,7 +385,7 @@ function BillingPreviewContent() {
                     type="button"
                     onClick={() =>
                       openSubmissionPreview(
-                        `Submitted bills - ${region === "mrah" ? "Mrah" : "Printania"} (${monthKey})`,
+                        `Submitted bills - ${stationLabel(region)} (${monthKey})`,
                         info.regionPeriodKey
                       )
                     }
@@ -458,7 +464,7 @@ function BillingPreviewContent() {
                 type="button"
                 onClick={() =>
                   openSubmissionPreview(
-                    `Submitted bills - ${regionFilter === "mrah" ? "Mrah" : "Printania"} (${monthKey})`,
+                    `Submitted bills - ${stationLabel(regionFilter)} (${monthKey})`,
                     periodKey
                   )
                 }

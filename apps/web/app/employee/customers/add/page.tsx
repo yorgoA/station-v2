@@ -6,11 +6,13 @@ import { useRouter } from "next/navigation";
 import { AppShell } from "../../../_components/app-shell";
 import { employeeNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
+import { DEFAULT_STATION_CODE, type StationCode } from "../../../../lib/constants/stations";
+import { StationOptions } from "../../../_components/station-options";
 
 export default function EmployeeAddCustomerPage() {
   const router = useRouter();
   const [fullName, setFullName] = useState("");
-  const [region, setRegion] = useState<"mrah" | "printania">("mrah");
+  const [region, setRegion] = useState<StationCode>(DEFAULT_STATION_CODE);
   const [billingType, setBillingType] = useState<"fixed-monthly" | "metered" | "amp-only" | "both" | "free">(
     "both"
   );
@@ -124,9 +126,8 @@ export default function EmployeeAddCustomerPage() {
           </label>
           <label>
             Region
-            <select value={region} onChange={(e) => setRegion(e.target.value as "mrah" | "printania")}>
-              <option value="mrah">mrah</option>
-              <option value="printania">printania</option>
+            <select value={region} onChange={(e) => setRegion(e.target.value as StationCode)}>
+              <StationOptions />
             </select>
           </label>
           <label>

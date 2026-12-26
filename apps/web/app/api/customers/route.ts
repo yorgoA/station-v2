@@ -3,11 +3,11 @@ import { serverError } from "../../../lib/api/server-error";
 import { fetchAll } from "../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
+import { toStationFilter, type StationCode } from "../../../lib/constants/stations";
 
-type RegionCode = "mrah" | "printania";
 type CreateCustomerBody = {
   fullName: string;
-  region: RegionCode;
+  region: StationCode;
   billingType: "fixed-monthly" | "metered" | "amp-only" | "both" | "free";
   phone?: string;
   boxNumber?: string;
@@ -39,11 +39,6 @@ async function generateCustomerNumber(
   }, 0);
   const next = maxSeq + 1;
   return `${prefix}-${String(next).padStart(4, "0")}`;
-}
-
-function normalizeRegion(value: string | null): "all" | RegionCode {
-  if (value === "mrah" || value === "printania") return value;
-  return "all";
 }
 
 function normalizeView(value: string | null): "all" | "customers" | "monitors" {
@@ -88,7 +83,7 @@ export async function GET(request: Request) {
     if ("response" in auth) return auth.response;
 
     const { searchParams } = new URL(request.url);
-    const region = normalizeRegion(searchParams.get("region"));
+    const region = toStationFilter(searchParams.get("region"));
     const view = normalizeView(searchParams.get("view"));
     const monthKey = searchParams.get("month") ?? new Date().toISOString().slice(0, 7);
     const statusFilter = searchParams.get("status");
@@ -228,7 +223,7 @@ export async function GET(request: Request) {
       .map((row) => {
         const data = row as Record<string, unknown>;
         const id = String(data.id ?? "");
-        const regionCode = readRegionCode(data.regions) as RegionCode;
+        const regionCode = readRegionCode(data.regions) as StationCode;
         const billingTypeKey = readBillingTypeKey(data.billing_types);
         const isFree = Boolean(data.is_free_customer);
         const monitorId = readMonitorId(data);

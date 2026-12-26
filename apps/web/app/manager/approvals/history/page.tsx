@@ -8,6 +8,8 @@ import { managerNavItems } from "../../../_components/role-nav";
 import { useAvailableMonths } from "../../../../lib/hooks/use-available-months";
 import { STATION_TIME_ZONE } from "../../../../lib/today/station-day";
 import { monthLabel, plural } from "../../_lists/list-kit";
+import { stationLabel } from "../../../../lib/constants/stations";
+import { StationOptions } from "../../../_components/station-options";
 
 /**
  * Who sent, approved or sent back each month's bills, and when. Opened from
@@ -31,8 +33,6 @@ const STATUS_LABELS: Record<string, string> = {
   changes_requested: "Sent back for changes",
   approved_posted: "Approved and posted"
 };
-
-const REGION_LABELS: Record<string, string> = { mrah: "Mrah", printania: "Printania" };
 
 function statusLabel(status: string | null): string {
   if (!status) return "-";
@@ -117,8 +117,7 @@ function HistoryContent() {
             Region
             <select id="history-region" value={region} onChange={(event) => setRegion(event.target.value)}>
               <option value="all">All regions</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
         </div>
@@ -164,7 +163,7 @@ function HistoryContent() {
                     <tr key={event.id}>
                       <td>{whenLabel(event.createdAt)}</td>
                       <td>{event.monthKey ? monthLabel(event.monthKey) : "-"}</td>
-                      <td>{REGION_LABELS[event.region] ?? event.region}</td>
+                      <td>{stationLabel(event.region)}</td>
                       <td>{statusLabel(event.fromStatus)}</td>
                       <td>{statusLabel(event.toStatus)}</td>
                       <td>{event.actorName}</td>

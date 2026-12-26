@@ -6,6 +6,7 @@ import { AppShell } from "../../_components/app-shell";
 import { collectorNavItems } from "../../_components/role-nav";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatNumber } from "../../../lib/format";
+import { type StationCode } from "../../../lib/constants/stations";
 
 type QrCollectionLog = {
   id: string;
@@ -23,7 +24,7 @@ type ScanCustomer = {
   customerNumber: string;
   fullName: string;
   building?: string;
-  region: "mrah" | "printania";
+  region: StationCode;
   ongoingBalance?: number;
   ongoingBalanceThisMonth?: number;
 };

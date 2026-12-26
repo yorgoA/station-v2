@@ -1,5 +1,7 @@
+import type { StationCode } from "../constants/stations";
+
 export type EmployeeBillingType = "metered" | "amp-only" | "both" | "fixed-monthly";
-export type EmployeeRegion = "mrah" | "printania";
+export type EmployeeRegion = StationCode;
 export type EmployeeStatus = "active" | "paused";
 
 export type EmployeePayment = {

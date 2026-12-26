@@ -6,6 +6,7 @@ import { AppShell } from "../../../_components/app-shell";
 import { employeeNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { formatLbp } from "../../../../lib/format";
+import { type StationCode } from "../../../../lib/constants/stations";
 type Props = { params: { customerId: string } };
 
 export default function EmployeeCustomerDetailsPage({ params }: Props) {
@@ -17,7 +18,7 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
       phone: string;
       boxNumber: string;
       building: string;
-      region: "mrah" | "printania";
+      region: StationCode;
       billingType: "metered" | "fixed-monthly" | "free";
       status: string;
       isMonitor?: boolean;

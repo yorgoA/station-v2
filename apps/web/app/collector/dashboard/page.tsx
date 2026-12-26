@@ -8,13 +8,15 @@ import { type EmployeeRegion } from "../../../lib/types/employee";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatLbp, formatNumber } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { type StationCode, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type CollectorCustomer = {
   id: string;
   customerNumber: string;
   name: string;
   building: string;
-  region: "mrah" | "printania";
+  region: StationCode;
   priceToPay: number;
   billThisMonth: number;
   paidThisMonth: boolean;
@@ -205,7 +207,7 @@ export default function CollectorDashboardPage() {
             customerNumber: string;
             fullName: string;
             building: string;
-            region: "mrah" | "printania";
+            region: StationCode;
             ongoingBalance: number;
             ongoingBalanceThisMonth?: number;
             paidThisMonth: boolean;
@@ -351,11 +353,10 @@ export default function CollectorDashboardPage() {
             <select
               id="collector-dashboard-region"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
           <label htmlFor="collector-dashboard-month">

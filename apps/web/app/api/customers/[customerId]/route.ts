@@ -3,6 +3,7 @@ import { serverError } from "../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
 import { keepCustomerChange, readCustomerDetails } from "../../../../lib/manager/customer-changes";
+import { DEFAULT_STATION_CODE } from "../../../../lib/constants/stations";
 
 const EMPLOYEE_EDITABLE_CUSTOMER_FIELDS = new Set(["phone", "boxNumber", "building", "status"]);
 
@@ -119,7 +120,7 @@ export async function GET(_request: Request, { params }: { params: { customerId:
         boxNumber: String(c.box_number ?? ""),
         building: String(c.building ?? ""),
         status: String(c.status ?? "active"),
-        region: regionCode || "mrah",
+        region: regionCode || DEFAULT_STATION_CODE,
         billingType: Boolean(c.is_free_customer) ? "free" : btKey || "metered",
         subscribedAmpere: c.subscribed_ampere != null ? Number(c.subscribed_ampere) : null,
         fixedMonthlyAmount: c.fixed_monthly_amount != null ? Number(c.fixed_monthly_amount) : 0,
