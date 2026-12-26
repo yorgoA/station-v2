@@ -51,3 +51,15 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   return { authUserId: data.user.id, email: data.user.email ?? "" };
 }
+
+/**
+ * True for the one account the portal keeps its owner pages for (Online, KPIs). The database
+ * decides: it is the account portal_presence_list() answers (db/migrations/017), asked here with
+ * the caller's own session. So the email is written in one place only, and nobody else gets a
+ * yes: no session, another account, or a database that cannot be reached all give false.
+ */
+export async function isPortalOwner(): Promise<boolean> {
+  const supabase = createSupabaseRouteClient();
+  const { error } = await supabase.rpc("portal_presence_list");
+  return !error;
+}
