@@ -29,6 +29,8 @@ import { formatLbp } from "../../../lib/format";
 import { blobToDataUrl, dataUrlToBlob, shrinkPhoto } from "../../../lib/images/shrink-photo";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
+import { isStationFilter, stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type RowErrors = {
   newCounter?: string;
@@ -102,7 +104,7 @@ function BillingEntryContent() {
   const searchParams = useSearchParams();
   const [monthKey, setMonthKey] = useState(ACTIVE_ENTRY_MONTH_KEY);
   const months = useAvailableMonths();
-  const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
+  const [regionFilter, setRegionFilter] = useState<StationFilter>("all");
   const [rows, setRows] = useState<BillingEntryRow[]>([]);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [banner, setBanner] = useState<string>("");
@@ -308,7 +310,7 @@ function BillingEntryContent() {
     if (qMonth && /^\d{4}-\d{2}$/.test(qMonth)) {
       setMonthKey(qMonth);
     }
-    if (qRegion === "mrah" || qRegion === "printania" || qRegion === "all") {
+    if (isStationFilter(qRegion)) {
       setRegionFilter(qRegion);
     }
     pruneOversizedBillingDrafts();
@@ -535,14 +537,14 @@ function BillingEntryContent() {
         setValidatedFixRows({});
         setSubmitAttempted(false);
         if (mapped.length === 0) {
-          setBanner(`No customers found for ${monthKey} / ${regionFilter}.`);
+          setBanner(`No customers found for ${monthKey} / ${stationLabel(regionFilter)}.`);
         } else if (parsedDraftRows.length > 0) {
           setBanner(
-            `Loaded saved draft for ${monthKey} / ${regionFilter} and refreshed latest customer rows.`
+            `Loaded saved draft for ${monthKey} / ${stationLabel(regionFilter)} and refreshed latest customer rows.`
           );
         } else {
           setBanner(
-            `Previous counters auto-loaded for ${monthKey} / ${regionFilter}. Enter current month counters.`
+            `Previous counters auto-loaded for ${monthKey} / ${stationLabel(regionFilter)}. Enter current month counters.`
           );
         }
       })
@@ -749,11 +751,10 @@ function BillingEntryContent() {
             <select
               id="regionFilter"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All regions</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
         </div>
@@ -869,7 +870,7 @@ function BillingEntryContent() {
                       {row.customerNumber ? `(${row.customerNumber})` : ""}
                     </strong>
                     <p className="muted">
-                      Region: {row.regionCode} | Billing type: {row.billingType} | Free:{" "}
+                      Region: {stationLabel(row.regionCode)} | Billing type: {row.billingType} | Free:{" "}
                       {row.isFreeCustomer ? "yes" : "no"} | Monitor: {row.isMonitor ? "yes" : "no"}
                       {row.billingType === "amp-only" || row.billingType === "both" ? (
                         <>

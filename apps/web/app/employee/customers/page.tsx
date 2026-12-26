@@ -12,6 +12,8 @@ import {
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type EmployeeCustomerRow = {
   id: string;
@@ -145,7 +147,7 @@ export default function EmployeeCustomersPage() {
     if (visibleColumns.ongoingBalance) headers.push(`Total Due (through ${monthKey})`);
 
     const csvRows = rows.map((c) => {
-      const values = [`${c.fullName} (${c.customerNumber})`, c.region];
+      const values = [`${c.fullName} (${c.customerNumber})`, stationLabel(c.region)];
       if (visibleColumns.billingType) values.push(c.billingType);
       if (visibleColumns.phone) values.push(c.phone);
       if (visibleColumns.box) values.push(c.boxNumber);
@@ -223,11 +225,10 @@ export default function EmployeeCustomersPage() {
               <select
                 id="customer-region-filter"
                 value={region}
-                onChange={(e) => setRegion(e.target.value as "all" | "mrah" | "printania")}
+                onChange={(e) => setRegion(e.target.value as StationFilter)}
               >
                 <option value="all">All</option>
-                <option value="mrah">Mrah</option>
-                <option value="printania">Printania</option>
+                <StationOptions />
               </select>
             </label>
             <label htmlFor="customer-status-filter">
@@ -379,7 +380,7 @@ export default function EmployeeCustomersPage() {
                   <br />
                   <span className="muted">{c.customerNumber}</span>
                 </td>
-                <td>{c.region}</td>
+                <td>{stationLabel(c.region)}</td>
                 {visibleColumns.billingType && <td>{c.billingType}</td>}
                 {visibleColumns.phone && <td>{c.phone}</td>}
                 {visibleColumns.box && <td>{c.boxNumber}</td>}

@@ -9,6 +9,8 @@ import { monthKeyFromDate } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { shrinkPhoto } from "../../../lib/images/shrink-photo";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type CustomerOption = { id: string; customerNumber: string; fullName: string; isMonitor?: boolean };
 type UnpaidBill = { monthKey: string; amount: number; remainingAmount: number };
@@ -396,11 +398,10 @@ export default function EmployeePaymentsPage() {
             <select
               id="payments-region-filter"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
           <label htmlFor="payments-month-filter">
@@ -441,7 +442,7 @@ export default function EmployeePaymentsPage() {
                 <td>{p.isAdvance ? "Next bill (advance)" : p.date.slice(0, 7)}</td>
                 <td>{p.receivedOn || "-"}</td>
                 <td>{p.customerName}</td>
-                <td>{p.region}</td>
+                <td>{stationLabel(p.region)}</td>
                 <td>{formatLbp(p.amount)}</td>
                 <td>{p.receipt}</td>
                 <td>

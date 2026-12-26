@@ -12,6 +12,8 @@ import {
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type ManagerCustomerRow = {
   id: string;
@@ -164,11 +166,10 @@ export default function ManagerCustomersPage() {
               <select
                 id="manager-customers-region-filter"
                 value={region}
-                onChange={(e) => setRegion(e.target.value as "all" | "mrah" | "printania")}
+                onChange={(e) => setRegion(e.target.value as StationFilter)}
               >
                 <option value="all">All</option>
-                <option value="mrah">Mrah</option>
-                <option value="printania">Printania</option>
+                <StationOptions />
               </select>
             </label>
             <label htmlFor="manager-customers-status-filter">
@@ -292,7 +293,7 @@ export default function ManagerCustomersPage() {
               >
                 <td>{customer.fullName}</td>
                 <td>{customer.customerNumber}</td>
-                <td>{customer.region}</td>
+                <td>{stationLabel(customer.region)}</td>
                 <td>{customer.billingType}</td>
                 <td>{customer.phone}</td>
                 <td>{customer.building}</td>

@@ -8,6 +8,8 @@ import { employeeNavItems } from "../../_components/role-nav";
 import { type EmployeeRegion } from "../../../lib/types/employee";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 export default function EmployeeDashboardPage() {
   const [notifications, setNotifications] = useState<Array<{ id: string; message: string; href: string }>>(
@@ -98,7 +100,7 @@ export default function EmployeeDashboardPage() {
       .catch(() => setMissingReceiptCount(0));
   }, [monthKey, regionFilter]);
 
-  const regionLabel = regionFilter === "all" ? "selected regions" : regionFilter;
+  const regionLabel = regionFilter === "all" ? "selected regions" : stationLabel(regionFilter);
   const todayTasks = useMemo(() => {
     const tasks: string[] = [];
     if (pendingEntriesCount > 0) {
@@ -132,11 +134,10 @@ export default function EmployeeDashboardPage() {
             <select
               id="employee-dashboard-region"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
           <label htmlFor="employee-dashboard-month">

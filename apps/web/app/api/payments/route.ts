@@ -3,6 +3,7 @@ import { serverError } from "../../../lib/api/server-error";
 import { fetchAll } from "../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
+import { DEFAULT_STATION_CODE, type StationCode } from "../../../lib/constants/stations";
 
 type CreatePaymentBody = {
   /** Made by the form for each entry, so a retry cannot record the money twice. */
@@ -79,7 +80,7 @@ export async function GET(request: Request) {
         id: row.id,
         customerId: customer?.id ?? "",
         customerName: customer?.full_name ?? "-",
-        region: (readRegion(customer?.regions)?.code as "mrah" | "printania" | undefined) ?? "mrah",
+        region: (readRegion(customer?.regions)?.code as StationCode | undefined) ?? DEFAULT_STATION_CODE,
         amount: Number(row.amount),
         date: row.payment_date,
         receivedOn: row.received_on ?? "",

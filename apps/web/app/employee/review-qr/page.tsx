@@ -7,13 +7,15 @@ import { employeeNavItems } from "../../_components/role-nav";
 import { CURRENT_MONTH_KEY } from "../../../lib/constants/months";
 import { formatNumber } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { stationLabel, type StationCode, type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type QrCollectionLog = {
   id: string;
   customerId: string;
   customerNumber: string;
   customerName: string;
-  region: "mrah" | "printania";
+  region: StationCode;
   monthKey: string;
   collectedAmount: number;
   expectedAmount?: number | null;
@@ -50,7 +52,7 @@ function describeRecordedPayment(answer: ValidationAnswer): string {
 
 export default function EmployeeReviewQrPage() {
   const [logs, setLogs] = useState<QrCollectionLog[]>([]);
-  const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
+  const [regionFilter, setRegionFilter] = useState<StationFilter>("all");
   const [monthFilter, setMonthFilter] = useState<"all" | string>("all");
   const months = useAvailableMonths();
   const [search, setSearch] = useState("");
@@ -193,11 +195,10 @@ export default function EmployeeReviewQrPage() {
             <select
               id="review-qr-region"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
           <label htmlFor="review-qr-month">
@@ -287,7 +288,7 @@ export default function EmployeeReviewQrPage() {
               </div>
               <div>
                 <p className="muted">Region</p>
-                <p>{selectedLog.region}</p>
+                <p>{stationLabel(selectedLog.region)}</p>
               </div>
               <div>
                 <p className="muted">Bill Month</p>

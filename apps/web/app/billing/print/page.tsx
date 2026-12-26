@@ -2,11 +2,18 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "../../_components/app-shell";
+import {
+  isStationCode,
+  stationLabel,
+  type StationCode,
+  type StationFilter
+} from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 type PrintBatch = {
   id: string;
   monthKey: string;
-  region: "mrah" | "printania";
+  region: StationCode;
   status: "draft" | "pending_review" | "changes_requested" | "approved_posted";
 };
 
@@ -20,7 +27,7 @@ function statusLabel(status: PrintBatch["status"]) {
 export default function BillingPrintPage() {
   const [batches, setBatches] = useState<PrintBatch[]>([]);
   const [monthFilter, setMonthFilter] = useState<"all" | string>("all");
-  const [regionFilter, setRegionFilter] = useState<"all" | "mrah" | "printania">("all");
+  const [regionFilter, setRegionFilter] = useState<StationFilter>("all");
 
   useEffect(() => {
     fetch("/api/billing/batches")
@@ -36,7 +43,7 @@ export default function BillingPrintPage() {
         };
         const mapped: PrintBatch[] = [];
         for (const batch of payload.batches ?? []) {
-          if (batch.regionCode !== "mrah" && batch.regionCode !== "printania") continue;
+          if (!isStationCode(batch.regionCode)) continue;
           mapped.push({
             id: batch.id,
             monthKey: batch.monthKey,
@@ -94,11 +101,10 @@ export default function BillingPrintPage() {
             <select
               id="billing-print-region-filter"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as "all" | "mrah" | "printania")}
+              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
             >
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
         </div>
@@ -109,7 +115,7 @@ export default function BillingPrintPage() {
         return (
           <div className="card" key={batch.id}>
             <h3 style={{ marginTop: 0 }}>
-              {batch.monthKey} - {batch.region}
+              {batch.monthKey} - {stationLabel(batch.region)}
             </h3>
             <p className="muted">Status: {statusLabel(batch.status)}</p>
             <button

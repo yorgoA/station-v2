@@ -7,6 +7,8 @@ import { employeeNavItems } from "../../_components/role-nav";
 import { ACTIVE_ENTRY_MONTH_KEY } from "../../../lib/constants/months";
 import { formatNumber } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
+import { type StationFilter } from "../../../lib/constants/stations";
+import { StationOptions } from "../../_components/station-options";
 
 // Positive = monitor reads more than its linked pricing accounts for (bad,
 // red); negative = linked customers pay for more than the monitor shows
@@ -42,7 +44,7 @@ export default function EmployeeMonitorsPage() {
   // look broken when it was just empty.
   const [monthKey, setMonthKey] = useState(ACTIVE_ENTRY_MONTH_KEY);
   const months = useAvailableMonths();
-  const [region, setRegion] = useState<"all" | "mrah" | "printania">("all");
+  const [region, setRegion] = useState<StationFilter>("all");
   const [rows, setRows] = useState<MonitorRow[]>([]);
   const [kwhPriceAvailable, setKwhPriceAvailable] = useState(true);
   const [kwhPriceThisMonth, setKwhPriceThisMonth] = useState(0);
@@ -91,13 +93,9 @@ export default function EmployeeMonitorsPage() {
           </label>
           <label>
             Region
-            <select
-              value={region}
-              onChange={(e) => setRegion(e.target.value as "all" | "mrah" | "printania")}
-            >
+            <select value={region} onChange={(e) => setRegion(e.target.value as StationFilter)}>
               <option value="all">All</option>
-              <option value="mrah">Mrah</option>
-              <option value="printania">Printania</option>
+              <StationOptions />
             </select>
           </label>
         </div>

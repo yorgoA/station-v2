@@ -2,12 +2,13 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
+import { DEFAULT_STATION_CODE, type StationCode } from "../../../lib/constants/stations";
 
 type CreateQrCollectionBody = {
   customerId: string;
   customerNumber: string;
   customerName: string;
-  regionCode: "mrah" | "printania";
+  regionCode: StationCode;
   monthKey: string;
   collectedAmount: number;
   expectedAmount?: number;
@@ -51,7 +52,9 @@ export async function GET(request: Request) {
       customerId: row.customer_id,
       customerNumber: row.customer_number,
       customerName: row.customer_name,
-      region: readRegion(row.regions as { code: string } | Array<{ code: string }> | null)?.code ?? "mrah",
+      region:
+        readRegion(row.regions as { code: string } | Array<{ code: string }> | null)?.code ??
+        DEFAULT_STATION_CODE,
       monthKey: row.month_key,
       collectedAmount: Number(row.collected_amount),
       expectedAmount: row.expected_amount != null ? Number(row.expected_amount) : null,

@@ -8,6 +8,7 @@ import { formatNumber, formatUsd, lbpToUsd } from "../../../lib/format";
 import { STATION_TIME_ZONE } from "../../../lib/today/station-day";
 import type { CheckBatchStatus, ReadingsCheck } from "../../../lib/types/readings-check";
 import { ShowAll, monthLabel, plural, useFirstRows } from "../_lists/list-kit";
+import { stationLabel } from "../../../lib/constants/stations";
 
 /**
  * The months of readings the employee sent: the ones waiting for the manager's
@@ -22,10 +23,6 @@ type Batch = {
   submittedAt?: string | null;
   managerNote?: string | null;
 };
-
-const REGION_LABELS: Record<string, string> = { mrah: "Mrah", printania: "Printania" };
-
-const regionLabel = (code: string) => REGION_LABELS[code] ?? code;
 
 function whenLabel(iso: string | null | undefined): string {
   if (!iso) return "";
@@ -139,7 +136,7 @@ export default function ManagerApprovalsPage() {
                 <div className="card check-queue" key={batch.id}>
                   <div>
                     <p className="check-title">
-                      {monthLabel(batch.monthKey)} — {regionLabel(batch.regionCode)}
+                      {monthLabel(batch.monthKey)} — {stationLabel(batch.regionCode)}
                     </p>
                     <p className="muted check-text">
                       Sent{batch.submittedAt ? ` on ${whenLabel(batch.submittedAt)}` : ""}
@@ -163,7 +160,7 @@ export default function ManagerApprovalsPage() {
                 <div className="card check-queue" key={batch.id}>
                   <div>
                     <p className="check-title">
-                      {monthLabel(batch.monthKey)} — {regionLabel(batch.regionCode)}
+                      {monthLabel(batch.monthKey)} — {stationLabel(batch.regionCode)}
                     </p>
                     <p className="muted check-text">
                       You sent lines back. The readings return here once the employee has corrected them.
@@ -196,7 +193,7 @@ export default function ManagerApprovalsPage() {
                       {shownPosted.map((batch) => (
                         <tr key={batch.id}>
                           <td>{monthLabel(batch.monthKey)}</td>
-                          <td>{regionLabel(batch.regionCode)}</td>
+                          <td>{stationLabel(batch.regionCode)}</td>
                           <td className="num">
                             <Link href={`/manager/bills?month=${batch.monthKey}&region=${batch.regionCode}`}>
                               See the bills

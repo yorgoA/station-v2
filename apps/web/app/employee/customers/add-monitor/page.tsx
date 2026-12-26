@@ -7,6 +7,7 @@ import { AppShell } from "../../../_components/app-shell";
 import { employeeNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { MultiSelect } from "../../../_components/multi-select";
+import { DEFAULT_STATION_CODE, stationLabel } from "../../../../lib/constants/stations";
 
 export default function EmployeeAddMonitorPage() {
   const router = useRouter();
@@ -70,7 +71,8 @@ export default function EmployeeAddMonitorPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           fullName: monitorName,
-          region: "mrah",
+          // A monitor takes the station of its linked customers; the server sets it.
+          region: DEFAULT_STATION_CODE,
           billingType: "metered",
           status: "active",
           mode: "monitor",
@@ -137,7 +139,7 @@ export default function EmployeeAddMonitorPage() {
           </label>
           <label>
             Region
-            <input value={linkedCustomers[0]?.region ?? "-"} readOnly disabled />
+            <input value={stationLabel(linkedCustomers[0]?.region ?? "-")} readOnly disabled />
           </label>
           <label>
             Box

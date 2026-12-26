@@ -2,13 +2,7 @@ import { NextResponse } from "next/server";
 import { serverError } from "../../../../lib/api/server-error";
 import { createSupabaseAdminClient } from "../../../../lib/supabase/server-admin";
 import { requireRole } from "../../../../lib/auth/require-role";
-
-type RegionCode = "mrah" | "printania";
-
-function normalizeRegion(value: string | null): "all" | RegionCode {
-  if (value === "mrah" || value === "printania") return value;
-  return "all";
-}
+import { DEFAULT_STATION_CODE, toStationFilter, type StationCode } from "../../../../lib/constants/stations";
 
 export async function GET(request: Request) {
   try {
@@ -17,7 +11,7 @@ export async function GET(request: Request) {
 
     const { searchParams } = new URL(request.url);
     const monthKey = searchParams.get("month");
-    const region = normalizeRegion(searchParams.get("region"));
+    const region = toStationFilter(searchParams.get("region"));
 
     const supabase = createSupabaseAdminClient();
 
@@ -57,7 +51,7 @@ export async function GET(request: Request) {
       return {
         id: row.id,
         monthKey: batch?.month_key ?? "",
-        region: (regionInfo?.code as RegionCode | undefined) ?? "mrah",
+        region: (regionInfo?.code as StationCode | undefined) ?? DEFAULT_STATION_CODE,
         fromStatus: row.from_status,
         toStatus: row.to_status,
         actorName: actor?.display_name ?? actor?.email ?? "System",
