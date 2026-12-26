@@ -1,37 +1,38 @@
+@import "./brand.css";
+
 /* ==========================================================================
-   Station V2 — design system
-   Warm-neutral canvas, one distinctive indigo accent that actually gets to
-   show up (sidebar, active nav, KPI accents), hairline borders, tabular
-   numbers. Auto light/dark via prefers-color-scheme. Every class name is
-   stable so page components need no changes.
+   Electricity (Station V2) — design system
+   The colours, the font and the menu are those of every Aoun Station app:
+   they come from brand.css (the same file in each app). This app's accent
+   is the purple of the logo. What follows gives those shared values the
+   names this file has always used, plus the few that are only ours.
+   Light / dark: the device decides, unless the toggle set data-theme.
+   Every class name is stable so page components need no changes.
    ========================================================================== */
 
 :root {
   color-scheme: light dark;
 
-  --font-sans: var(--font-geist-sans), "SF Pro Display", -apple-system,
+  --font-sans: var(--font-plex-sans), "SF Pro Display", -apple-system,
     system-ui, "Segoe UI", Roboto, sans-serif;
 
-  /* neutral scale (light) — one warm-neutral family, not blue-tinted grey */
-  --bg: #f7f6f3;
-  --surface: #ffffff;
-  --surface-2: #efeeea;
+  /* shared (they turn dark by themselves, see brand.css) */
+  --bg: var(--as-bg);
+  --surface: var(--as-surface);
+  --surface-2: var(--as-surface-2);
+  --border: var(--as-border);
+  --border-strong: var(--as-border-strong);
+  --text: var(--as-text);
+  --text-muted: var(--as-muted);
+  --accent: var(--as-accent);
+  --accent-hover: var(--as-accent-hover);
+  --accent-fg: var(--as-accent-ink);
+  --accent-muted: var(--as-accent-soft);
+
+  /* ours */
   --surface-3: #e6e4de;
-  --border: #e4e2db;
-  --border-strong: #d2cfc4;
-
-  --text: #1c1a17;
-  --text-muted: #5a564c;
   --text-subtle: #837e71;
-
-  /* accent — a considered indigo instead of default-SaaS blue; the one color
-     allowed to show up with real presence (sidebar active state, KPI
-     accents), not just on buttons. */
-  --accent: #5850ec;
-  --accent-hover: #4740d4;
-  --accent-fg: #ffffff;
-  --accent-muted: #eeedfd;
-  --accent-border: #d6d3fa;
+  --accent-border: #d3cbf2;
 
   /* semantic */
   --success: #067647;
@@ -47,7 +48,7 @@
   --changes-muted: #fff4ed;
   --changes-border: #fdba74;
 
-  --ring-color: rgba(88, 80, 236, 0.32);
+  --ring-color: rgba(90, 68, 172, 0.32);
 
   --radius-sm: 6px;
   --radius: 8px;
@@ -62,24 +63,12 @@
   font-family: var(--font-sans);
 }
 
-/* Auto dark mode follows the OS, unless the toggle (data-theme) overrides it. */
+/* Dark: only the values that are ours. Written twice on purpose (device is dark and nobody
+   chose light / the person chose dark): keep the two blocks the same. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #0d0c10;
-    --surface: #18161c;
-    --surface-2: #1f1c23;
-    --surface-3: #27242c;
-    --border: #2b2830;
-    --border-strong: #3c3843;
-
-    --text: #eae8ec;
-    --text-muted: #a29da8;
-    --text-subtle: #726d79;
-
-    --accent: #8b87f7;
-    --accent-hover: #a5a1fa;
-    --accent-fg: #12101f;
-    --accent-muted: #221f3a;
+    --surface-3: #232843;
+    --text-subtle: #767d9c;
     --accent-border: #3a3563;
 
     --success: #4ade80;
@@ -95,7 +84,7 @@
     --changes-muted: #291a10;
     --changes-border: #7c3f18;
 
-    --ring-color: rgba(139, 135, 247, 0.4);
+    --ring-color: rgba(154, 128, 230, 0.45);
 
     --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
     --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -103,23 +92,9 @@
   }
 }
 
-/* Explicit toggle wins over the OS setting in both directions. */
 :root[data-theme="dark"] {
-  --bg: #0d0c10;
-  --surface: #18161c;
-  --surface-2: #1f1c23;
-  --surface-3: #27242c;
-  --border: #2b2830;
-  --border-strong: #3c3843;
-
-  --text: #eae8ec;
-  --text-muted: #a29da8;
-  --text-subtle: #726d79;
-
-  --accent: #8b87f7;
-  --accent-hover: #a5a1fa;
-  --accent-fg: #12101f;
-  --accent-muted: #221f3a;
+  --surface-3: #232843;
+  --text-subtle: #767d9c;
   --accent-border: #3a3563;
 
   --success: #4ade80;
@@ -135,7 +110,7 @@
   --changes-muted: #291a10;
   --changes-border: #7c3f18;
 
-  --ring-color: rgba(139, 135, 247, 0.4);
+  --ring-color: rgba(154, 128, 230, 0.45);
 
   --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
@@ -186,14 +161,14 @@ a {
 
 h1 {
   font-size: 1.4rem;
-  font-weight: 650;
+  font-weight: 600;
   letter-spacing: -0.01em;
   line-height: 1.3;
 }
 
 h2 {
   font-size: 1.05rem;
-  font-weight: 620;
+  font-weight: 600;
   letter-spacing: -0.005em;
 }
 
@@ -247,48 +222,60 @@ table,
   grid-template-columns: 68px 1fr;
 }
 
+/* The menu. Its look (dark panel, logo, lines) is the shared one: the "as-…" classes of
+   brand.css. Here, only what is particular to this app: the menu can be folded into a narrow
+   rail of icons (class "sidebar-collapsed" on the shell). */
 .sidebar {
-  padding: 18px 14px;
-  border-right: 1px solid var(--border);
-  /* Deliberately a step off the content area's surface so the shell reads as
-     two distinct planes instead of one flat page. */
-  background: var(--surface-2);
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
+  position: sticky;
+  top: 0;
+  height: 100vh;
 }
 
 .sidebar.closed {
   display: flex;
 }
 
-.sidebar h2 {
-  margin: 0 0 2px;
-  font-size: 0.95rem;
-  font-weight: 640;
-  letter-spacing: -0.005em;
-}
-
-.sidebar nav {
-  margin-top: 16px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
+.sidebar .as-nav {
   flex: 1;
+  align-content: start;
 }
 
-.app-shell.sidebar-collapsed .sidebar h2,
-.app-shell.sidebar-collapsed .sidebar .muted,
-.app-shell.sidebar-collapsed .sidebar .theme-toggle-row {
+/* room for the fold button, top right */
+.sidebar .as-brand {
+  padding-right: 44px;
+}
+
+.app-shell.sidebar-collapsed .sidebar {
+  width: auto;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.app-shell.sidebar-collapsed .sidebar .as-brand {
+  justify-content: center;
+  padding: 46px 0 12px;
+}
+
+.app-shell.sidebar-collapsed .sidebar .as-brand-text,
+.app-shell.sidebar-collapsed .sidebar .as-nav-group,
+.app-shell.sidebar-collapsed .sidebar .nav-label {
   display: none;
 }
 
+.app-shell.sidebar-collapsed .sidebar .as-nav-link {
+  justify-content: center;
+  width: 40px;
+  padding: 10px 0;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* The light / dark button of pages without a menu (the login page). In the menu it is a line
+   like the others. */
 .theme-toggle-row {
   margin: 10px 0 4px;
 }
 
-/* Used on pages with no sidebar to anchor to (e.g. login). */
 .theme-toggle-fixed {
   position: fixed;
   top: 16px;
@@ -321,24 +308,6 @@ table,
   display: block;
 }
 
-.app-shell.sidebar-collapsed .sidebar nav {
-  margin-top: 44px;
-}
-
-.nav-link {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  text-decoration: none;
-  color: var(--text-muted);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  font-size: 0.875rem;
-  font-weight: 500;
-  background: transparent;
-  transition: background 120ms ease, color 120ms ease;
-}
-
 .nav-icon {
   width: 18px;
   height: 18px;
@@ -353,81 +322,6 @@ table,
   width: 18px;
   height: 18px;
   display: block;
-}
-
-.app-shell.sidebar-collapsed .nav-label {
-  display: none;
-}
-
-.app-shell.sidebar-collapsed .nav-link {
-  justify-content: center;
-  padding: 10px 0;
-  margin-left: auto;
-  margin-right: auto;
-  width: 40px;
-}
-
-.nav-link:hover {
-  background: var(--surface);
-  color: var(--text);
-}
-
-.nav-link.active {
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-  box-shadow: var(--shadow-sm);
-}
-
-.nav-link.active:hover {
-  background: var(--accent-hover);
-  color: var(--accent-fg);
-}
-
-.logout-btn {
-  margin-top: auto;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--border);
-  background: transparent;
-  color: var(--text-muted);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-.logout-btn:hover {
-  background: var(--danger-muted);
-  border-color: var(--danger-border);
-  color: var(--danger);
-}
-
-/* "All apps": back to the portal. Sits just above Logout, at the bottom of the sidebar. */
-.portal-link {
-  margin-top: auto;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  border: 1px solid var(--border);
-  color: var(--text-muted);
-  border-radius: var(--radius);
-  padding: 8px 10px;
-  font-size: 0.875rem;
-  font-weight: 500;
-  text-decoration: none;
-}
-
-.portal-link:hover {
-  background: var(--surface-2);
-  color: var(--text);
-}
-
-.portal-link + .logout-btn {
-  margin-top: 8px;
 }
 
 .content {
@@ -678,31 +572,16 @@ button.notify-chip:hover {
   right: 12px;
 }
 
-.app-shell.sidebar-collapsed .sidebar {
-  padding-left: 8px;
-  padding-right: 8px;
+/* on the dark menu */
+.sidebar .sidebar-toggle {
+  background: transparent;
+  border-color: var(--as-nav-line);
+  color: var(--as-nav-text);
 }
 
-.app-shell.sidebar-collapsed .portal-link {
-  justify-content: center;
-  width: 40px;
-  padding: 10px 0;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.app-shell.sidebar-collapsed .portal-link + .logout-btn {
-  margin-top: 8px;
-}
-
-.app-shell.sidebar-collapsed .logout-btn {
-  justify-content: center;
-  width: 40px;
-  padding: 10px 0;
-  margin-left: auto;
-  margin-right: auto;
-  margin-top: auto;
-  margin-bottom: 8px;
+.sidebar .sidebar-toggle:hover {
+  background: var(--as-nav-raised);
+  color: var(--as-nav-strong);
 }
 
 .app-shell.sidebar-collapsed .sidebar-toggle-in-sidebar {
@@ -728,7 +607,7 @@ button.notify-chip:hover {
 
 .kpi-value {
   font-size: 1.4rem;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.01em;
   color: var(--text);
 }
@@ -1172,8 +1051,7 @@ input::placeholder {
     left: 0;
     bottom: 0;
     width: min(78vw, 290px);
-    border-right: 1px solid var(--border);
-    border-bottom: none;
+    height: auto;
     z-index: 50;
     transform: translateX(-110%);
     transition: transform 180ms ease;
@@ -1192,6 +1070,12 @@ input::placeholder {
 
   .content {
     padding: 20px 16px;
+  }
+
+  /* The dark bar with the logo and the menu button (brand.css), on top of the page. */
+  .app-shell > .as-topbar {
+    display: flex;
+    z-index: 30;
   }
 
   .kpi-grid {
@@ -1405,7 +1289,7 @@ input::placeholder {
 .today-figure {
   margin-top: 6px;
   font-size: 1.375rem;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.015em;
   font-variant-numeric: tabular-nums;
 }
@@ -1735,7 +1619,7 @@ a.today-signout {
 
 .glance-tile-value {
   font-size: 1.5rem;
-  font-weight: 680;
+  font-weight: 700;
   letter-spacing: -0.015em;
   line-height: 1.25;
   font-variant-numeric: tabular-nums;
@@ -1933,7 +1817,7 @@ a.today-signout {
 .glance-monitors dd {
   margin: 0;
   font-size: 1.05rem;
-  font-weight: 650;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2106,7 +1990,7 @@ a.glance-tile.is-link:focus-visible {
 }
 
 .list-total td {
-  font-weight: 650;
+  font-weight: 600;
   background: var(--surface-2);
 }
 

@@ -1,7 +1,15 @@
 import type { Metadata } from "next";
-import { GeistSans } from "geist/font/sans";
+import { IBM_Plex_Sans } from "next/font/google";
 import { Presence } from "./_components/presence";
 import "./globals.css";
+
+// IBM Plex, the font of every Aoun Station app. Its digits all have the same width, so amounts
+// line up in columns.
+const plexSans = IBM_Plex_Sans({
+  variable: "--font-plex-sans",
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"]
+});
 
 // Tab title is env-aware so a local tab is never confused with a prod tab.
 // Prefix (not suffix) so it stays visible when the browser truncates the tab.
@@ -21,7 +29,7 @@ const NO_FLASH_THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('stati
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en" className={GeistSans.variable}>
+    <html lang="en" data-app="electricity" className={plexSans.variable}>
       <head>
         <script dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }} />
       </head>
