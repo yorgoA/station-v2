@@ -88,7 +88,9 @@ export default function LoginPage() {
         <Image src="/logo.png" alt="" width={46} height={44} priority />
         <div style={{ lineHeight: 1.25 }}>
           <div style={{ fontWeight: 600, fontSize: "1.05rem" }}>Aoun Station</div>
-          <div style={{ color: "var(--as-accent-text)", fontSize: "0.85rem", fontWeight: 500 }}>Electricity</div>
+          <div style={{ color: "var(--as-accent-text)", fontSize: "0.85rem", fontWeight: 500 }}>
+            Electricity
+          </div>
         </div>
       </div>
       <div className="card" style={{ borderTop: "3px solid var(--accent)" }}>

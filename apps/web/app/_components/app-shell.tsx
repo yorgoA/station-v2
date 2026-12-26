@@ -287,7 +287,14 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
           aria-label="Open menu"
           title="Open menu"
         >
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" aria-hidden>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            aria-hidden
+          >
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
         </button>
