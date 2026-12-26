@@ -102,10 +102,16 @@ export function TodayView({
 
   return (
     <main className="today-page">
+      {/* One way back at the top. A manager goes back to the dashboard (its menu has All apps);
+          an owner has this page only, so the way back is the portal, to open another app. */}
       {data.viewerRole === "manager" ? (
         <Link href="/manager/dashboard" className="back-link">
           &larr; Manager dashboard
         </Link>
+      ) : allAppsHref ? (
+        <a href={allAppsHref} className="back-link">
+          &larr; All apps
+        </a>
       ) : null}
 
       <header className="today-header">
@@ -402,7 +408,7 @@ export function TodayView({
       </section>
 
       <footer className="today-footer">
-        {allAppsHref ? (
+        {allAppsHref && data.viewerRole === "manager" ? (
           <a className="today-signout" href={allAppsHref}>
             All apps
           </a>
