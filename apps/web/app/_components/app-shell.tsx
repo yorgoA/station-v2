@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ReactNode } from "react";
@@ -258,9 +259,47 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
     );
   }
 
+  // The brand of every Aoun Station app: the logo, the company, then this app. The area the
+  // person is in ("Station V2 - Manager" gives "Manager") is the title above the menu lines.
+  const area = resolvedAppName.replace(/^Station V2\s*-?\s*/, "");
+  const brand = (
+    <>
+      <Image className="as-brand-mark" src="/logo.png" alt="" width={38} height={36} priority />
+      <span className="as-brand-text">
+        <b>Aoun Station</b>
+        <small>Electricity</small>
+      </span>
+    </>
+  );
+  const homeHref = resolvedNavItems[0]?.href ?? "/";
+
   return (
     <div className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
-      <aside className={`sidebar ${sidebarOpen ? "open" : "closed"}`}>
+      {/* Phone only: the dark bar with the logo and the button that opens the menu. */}
+      <header className="as-topbar">
+        <Link className="as-brand" href={homeHref}>
+          {brand}
+        </Link>
+        <button
+          type="button"
+          className="as-menu-button"
+          onClick={() => setSidebarOpen(true)}
+          aria-label="Open menu"
+          title="Open menu"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth={1.8}
+            strokeLinecap="round"
+            aria-hidden
+          >
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+        </button>
+      </header>
+      <aside className={`sidebar as-side ${sidebarOpen ? "open" : "closed"}`}>
         <button
           type="button"
           className="sidebar-toggle sidebar-toggle-in-sidebar"
@@ -270,9 +309,11 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
         >
           {sidebarOpen ? "✕" : "☰"}
         </button>
-        <h2>{resolvedAppName}</h2>
-        <ThemeToggle />
-        <nav>
+        <Link className="as-brand" href={homeHref} title="Aoun Station · Electricity">
+          {brand}
+        </Link>
+        <nav className="as-nav">
+          {area ? <p className="as-nav-group">{area}</p> : null}
           {resolvedNavItems.map((item) => {
             const isActive = activeHref
               ? item.href === activeHref
@@ -281,8 +322,9 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
               <Link
                 key={item.href}
                 href={item.href}
-                className={`nav-link ${isActive ? "active" : ""}`}
-                title={sidebarOpen ? item.label : item.label}
+                className={`nav-link as-nav-link ${isActive ? "active is-active" : ""}`}
+                aria-current={isActive ? "page" : undefined}
+                title={item.label}
               >
                 <span className="nav-icon" aria-hidden>
                   <NavIcon name={item.icon} />
@@ -292,21 +334,24 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
             );
           })}
         </nav>
-        {/* Back to the portal and its list of apps, for everyone. Only when opened through the portal. */}
-        {portal ? (
-          <a className="portal-link" href={portalHomeUrl(portal)} title="All apps">
+        <div className="as-side-foot">
+          {/* Back to the portal and its list of apps, for everyone. Only when opened through the portal. */}
+          {portal ? (
+            <a className="portal-link as-nav-link" href={portalHomeUrl(portal)} title="All apps">
+              <span className="nav-icon" aria-hidden>
+                <NavIcon name="apps" />
+              </span>
+              <span className="nav-label">All apps</span>
+            </a>
+          ) : null}
+          <ThemeToggle menu />
+          <button type="button" className="logout-btn as-nav-link" onClick={handleLogout} title="Logout">
             <span className="nav-icon" aria-hidden>
-              <NavIcon name="apps" />
+              <NavIcon name="logout" />
             </span>
-            <span className="nav-label">All apps</span>
-          </a>
-        ) : null}
-        <button type="button" className="logout-btn" onClick={handleLogout}>
-          <span className="nav-icon" aria-hidden>
-            <NavIcon name="logout" />
-          </span>
-          <span className="nav-label">Logout</span>
-        </button>
+            <span className="nav-label">Logout</span>
+          </button>
+        </div>
       </aside>
       {!sidebarOpen ? null : (
         <button
@@ -318,17 +363,6 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
       )}
       <section className="content">
         <header className="page-header">
-          {!sidebarOpen ? (
-            <button
-              type="button"
-              className="sidebar-toggle mobile-only"
-              onClick={() => setSidebarOpen(true)}
-              aria-label="Open menu"
-              title="Open menu"
-            >
-              ☰
-            </button>
-          ) : null}
           <h1>{title}</h1>
           {subtitle ? <p className="muted">{subtitle}</p> : null}
         </header>

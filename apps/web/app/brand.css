@@ -1,0 +1,450 @@
+/* Aoun Station: the shared look.
+
+   The SAME file sits in every app (portal, Station Mezout, Electricity, Generators).
+   Change it in one app, then copy it to the three others so they stay alike.
+
+   What is in here: the colours (taken from the logo), the dark menu on the left, and the
+   small top bar that replaces it on a phone. Each app says which one it is with
+   data-app="mezout" | "electricity" | "generators" | "portal" on <html>: that only picks
+   its accent colour.
+
+   Light or dark: follows the device, unless <html> carries class "light" / "dark"
+   or data-theme="light" / "dark". */
+
+:root {
+  /* The four colours of the logo. */
+  --as-yellow: #fbd703;
+  --as-blue: #0169d0;
+  --as-red: #e0202a;
+  --as-purple: #5a44ac;
+
+  /* The same four on a dark surface: the lighter end of each ribbon. */
+  --as-yellow-on-dark: #fbd703;
+  --as-blue-on-dark: #4a9bec;
+  --as-red-on-dark: #f8545a;
+  --as-purple-on-dark: #9a80e6;
+
+  /* ...and as text on a light page: the darker end of each ribbon. */
+  --as-yellow-text: #8a5300;
+  --as-blue-text: #0157b0;
+  --as-red-text: #bc1015;
+  --as-purple-text: #4a3796;
+
+  /* The menu: one dark panel, the same in every app, in light and in dark mode. */
+  --as-nav: #0f1328;
+  --as-nav-raised: #1a2040;
+  --as-nav-line: #272e55;
+  --as-nav-text: #b9c0dc;
+  --as-nav-muted: #7d86ab;
+  --as-nav-strong: #ffffff;
+  --as-nav-width: 15rem;
+
+  /* Pages. */
+  --as-bg: #f6f5f1;
+  --as-surface: #ffffff;
+  --as-surface-2: #efede7;
+  --as-border: #e2dfd6;
+  --as-border-strong: #c9c5b8;
+  --as-text: #171717;
+  --as-muted: #5d5a52;
+
+  --as-ok: #15803d;
+  --as-warn: #a16207;
+  --as-bad: var(--as-red-text);
+
+  --as-radius: 10px;
+  --as-radius-lg: 14px;
+
+  /* The accent: the one colour that changes from app to app. Portal: none of the four,
+     so the logo keeps all the colour. */
+  --as-accent: var(--as-nav);
+  --as-accent-hover: var(--as-nav-raised);
+  --as-accent-ink: #ffffff;
+  --as-accent-text: var(--as-text);
+  --as-accent-on-dark: #ffffff;
+  --as-accent-soft: var(--as-surface-2);
+}
+
+:root[data-app="mezout"] {
+  --as-accent: var(--as-yellow);
+  --as-accent-hover: #e9c700;
+  --as-accent-ink: #1c1500;
+  --as-accent-text: var(--as-yellow-text);
+  --as-accent-on-dark: var(--as-yellow-on-dark);
+  --as-accent-soft: #fdf6cc;
+}
+
+:root[data-app="electricity"] {
+  --as-accent: var(--as-purple);
+  --as-accent-hover: #4a3796;
+  --as-accent-ink: #ffffff;
+  --as-accent-text: var(--as-purple-text);
+  --as-accent-on-dark: var(--as-purple-on-dark);
+  --as-accent-soft: #eeebfa;
+}
+
+:root[data-app="generators"] {
+  --as-accent: var(--as-blue);
+  --as-accent-hover: #0157b0;
+  --as-accent-ink: #ffffff;
+  --as-accent-text: var(--as-blue-text);
+  --as-accent-on-dark: var(--as-blue-on-dark);
+  --as-accent-soft: #e3effc;
+}
+
+/* Dark pages. Written twice on purpose: once for "the device is dark and nobody chose
+   light", once for "the person chose dark". Keep the two blocks the same. */
+@media (prefers-color-scheme: dark) {
+  :root:not(.light):not([data-theme="light"]) {
+    --as-bg: #0a0c16;
+    --as-surface: #121628;
+    --as-surface-2: #1a1f36;
+    --as-border: #232943;
+    --as-border-strong: #3a4268;
+    --as-text: #ededf2;
+    --as-muted: #a3a9c2;
+    --as-ok: #4ade80;
+    --as-warn: #fbbf5c;
+    --as-bad: var(--as-red-on-dark);
+    --as-nav: #0c0f20;
+  }
+  :root:not(.light):not([data-theme="light"]):not([data-app]),
+  :root[data-app="portal"]:not(.light):not([data-theme="light"]) {
+    --as-accent: #ededf2;
+    --as-accent-hover: #ffffff;
+    --as-accent-ink: #0f1328;
+  }
+  :root[data-app="mezout"]:not(.light):not([data-theme="light"]) {
+    --as-accent-text: var(--as-yellow-on-dark);
+    --as-accent-soft: #2b2500;
+  }
+  :root[data-app="electricity"]:not(.light):not([data-theme="light"]) {
+    --as-accent: #6f58c9;
+    --as-accent-hover: var(--as-purple-on-dark);
+    --as-accent-text: var(--as-purple-on-dark);
+    --as-accent-soft: #1f1a3d;
+  }
+  :root[data-app="generators"]:not(.light):not([data-theme="light"]) {
+    --as-accent: #1570cc;
+    --as-accent-hover: var(--as-blue-on-dark);
+    --as-accent-text: var(--as-blue-on-dark);
+    --as-accent-soft: #0d2440;
+  }
+}
+
+:root.dark,
+:root[data-theme="dark"] {
+  --as-bg: #0a0c16;
+  --as-surface: #121628;
+  --as-surface-2: #1a1f36;
+  --as-border: #232943;
+  --as-border-strong: #3a4268;
+  --as-text: #ededf2;
+  --as-muted: #a3a9c2;
+  --as-ok: #4ade80;
+  --as-warn: #fbbf5c;
+  --as-bad: var(--as-red-on-dark);
+  --as-nav: #0c0f20;
+}
+:root.dark:not([data-app]),
+:root[data-theme="dark"]:not([data-app]),
+:root.dark[data-app="portal"],
+:root[data-theme="dark"][data-app="portal"] {
+  --as-accent: #ededf2;
+  --as-accent-hover: #ffffff;
+  --as-accent-ink: #0f1328;
+}
+:root.dark[data-app="mezout"],
+:root[data-theme="dark"][data-app="mezout"] {
+  --as-accent-text: var(--as-yellow-on-dark);
+  --as-accent-soft: #2b2500;
+}
+:root.dark[data-app="electricity"],
+:root[data-theme="dark"][data-app="electricity"] {
+  --as-accent: #6f58c9;
+  --as-accent-hover: var(--as-purple-on-dark);
+  --as-accent-text: var(--as-purple-on-dark);
+  --as-accent-soft: #1f1a3d;
+}
+:root.dark[data-app="generators"],
+:root[data-theme="dark"][data-app="generators"] {
+  --as-accent: #1570cc;
+  --as-accent-hover: var(--as-blue-on-dark);
+  --as-accent-text: var(--as-blue-on-dark);
+  --as-accent-soft: #0d2440;
+}
+
+/* ---------------------------------------------------------------------------------------
+   The menu. Same markup in every app:
+
+   <aside class="as-side">
+     <a class="as-brand" href="/"> <img class="as-brand-mark"> <span class="as-brand-text">
+        <b>Aoun Station</b><small>Name of the app</small></span></a>
+     <nav class="as-nav">
+        <p class="as-nav-group">Group</p>
+        <a class="as-nav-link" aria-current="page"> icon <span>Label</span></a>
+     </nav>
+     <div class="as-side-foot"> who is signed in, All apps, Light / dark, Sign out </div>
+   </aside>
+   --------------------------------------------------------------------------------------- */
+
+.as-side {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: var(--as-nav-width);
+  padding: 1rem 0.75rem;
+  background: var(--as-nav);
+  color: var(--as-nav-text);
+  font-size: 0.9rem;
+  line-height: 1.35;
+  overflow-y: auto;
+}
+
+.as-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  min-width: 0;
+  padding: 0.25rem 0.5rem 1rem;
+  color: var(--as-nav-strong);
+  text-decoration: none;
+}
+
+.as-brand-mark {
+  flex: none;
+  width: 2.4rem;
+  height: auto;
+}
+
+.as-brand-text {
+  display: grid;
+  min-width: 0;
+  line-height: 1.2;
+}
+
+.as-brand-text b {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+.as-brand-text small {
+  overflow: hidden;
+  color: var(--as-accent-on-dark);
+  font-size: 0.78rem;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-nav {
+  display: grid;
+  gap: 2px;
+}
+
+.as-nav-group {
+  margin: 0.9rem 0.6rem 0.3rem;
+  padding: 0;
+  color: var(--as-nav-muted);
+  font-size: 0.7rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.as-nav-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  width: 100%;
+  min-height: 2.7rem;
+  padding: 0.5rem 0.6rem;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.as-nav-link:hover {
+  background: var(--as-nav-raised);
+  color: var(--as-nav-strong);
+}
+
+.as-nav-link:focus-visible,
+.as-brand:focus-visible,
+.as-menu-button:focus-visible {
+  outline: 2px solid var(--as-nav-strong);
+  outline-offset: 2px;
+}
+
+.as-nav-link.is-active,
+.as-nav-link[aria-current="page"] {
+  background: var(--as-accent);
+  color: var(--as-accent-ink);
+  font-weight: 600;
+}
+
+/* The portal's accent is the menu colour itself: there, the active line is simply lit. */
+:root:not([data-app]) .as-nav-link.is-active,
+:root[data-app="portal"] .as-nav-link.is-active {
+  background: var(--as-nav-raised);
+  color: var(--as-nav-strong);
+}
+
+.as-nav-link svg,
+.as-nav-icon {
+  flex: none;
+  width: 1.15rem;
+  height: 1.15rem;
+}
+
+.as-side-foot {
+  display: grid;
+  gap: 2px;
+  margin-top: auto;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--as-nav-line);
+}
+
+.as-who {
+  display: grid;
+  min-width: 0;
+  padding: 0.25rem 0.6rem 0.5rem;
+}
+
+.as-who b {
+  overflow: hidden;
+  color: var(--as-nav-strong);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-who span {
+  color: var(--as-nav-muted);
+  font-size: 0.78rem;
+  text-transform: capitalize;
+}
+
+/* On a phone the menu is closed: this bar shows the logo, the app, and the button that opens it. */
+.as-topbar {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 3.25rem;
+  padding: 0.4rem 0.75rem;
+  background: var(--as-nav);
+  color: var(--as-nav-text);
+}
+
+.as-topbar .as-brand {
+  flex: 1;
+  padding: 0;
+}
+
+.as-topbar .as-brand-mark {
+  width: 2rem;
+}
+
+.as-menu-button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  background: transparent;
+  border: 1px solid var(--as-nav-line);
+  border-radius: 8px;
+  color: var(--as-nav-strong);
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.as-menu-button:hover {
+  background: var(--as-nav-raised);
+  border-color: var(--as-nav-line);
+}
+
+.as-menu-button svg {
+  width: 1.3rem;
+  height: 1.3rem;
+}
+
+/* Phone: the menu is closed and slides in from the left when the button of the top bar is
+   pressed. The app puts class "as-menu-open" on <body> while it is open, and the menu carries
+   class "as-drawer". The dark veil behind it (as-scrim) closes it. */
+.as-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+}
+
+.as-scrim {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .as-side.as-drawer {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 60;
+    width: min(18rem, 86vw);
+    height: 100dvh;
+    transform: translateX(-102%);
+    visibility: hidden;
+    transition:
+      transform 0.2s ease,
+      visibility 0s 0.2s;
+  }
+
+  .as-menu-open .as-side.as-drawer {
+    transform: none;
+    visibility: visible;
+    transition: transform 0.2s ease;
+  }
+
+  .as-menu-open .as-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 59;
+    width: 100%;
+    padding: 0;
+    background: rgb(5 7 15 / 0.55);
+    border: 0;
+    border-radius: 0;
+    cursor: pointer;
+  }
+}
+
+@media (min-width: 901px) {
+  .as-topbar {
+    display: none;
+  }
+
+  /* With a mouse the lines can be closer together than under a thumb. */
+  .as-nav-link {
+    min-height: 2.2rem;
+    padding-top: 0.4rem;
+    padding-bottom: 0.4rem;
+  }
+
+  .as-nav-group {
+    margin-top: 0.75rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-side.as-drawer,
+  .as-menu-open .as-side.as-drawer {
+    transition: none;
+  }
+}

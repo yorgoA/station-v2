@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
@@ -83,31 +84,14 @@ export default function LoginPage() {
       }}
     >
       <ThemeToggle fixed />
-      <div
-        aria-hidden
-        style={{
-          width: 40,
-          height: 40,
-          borderRadius: "var(--radius)",
-          background: "var(--accent)",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          marginBottom: 16
-        }}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          width="22"
-          height="22"
-          fill="none"
-          stroke="var(--accent-fg)"
-          strokeWidth={2}
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <path d="M13 2 4 14h6l-1 8 9-12h-6z" />
-        </svg>
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
+        <Image src="/logo.png" alt="" width={46} height={44} priority />
+        <div style={{ lineHeight: 1.25 }}>
+          <div style={{ fontWeight: 600, fontSize: "1.05rem" }}>Aoun Station</div>
+          <div style={{ color: "var(--as-accent-text)", fontSize: "0.85rem", fontWeight: 500 }}>
+            Electricity
+          </div>
+        </div>
       </div>
       <div className="card" style={{ borderTop: "3px solid var(--accent)" }}>
         <h1>Station V2 Login</h1>

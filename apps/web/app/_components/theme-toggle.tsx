@@ -35,7 +35,7 @@ function MoonIcon() {
 }
 
 /** Manual light/dark override, layered on top of the OS-driven default (see globals.css). */
-export function ThemeToggle({ fixed = false }: { fixed?: boolean }) {
+export function ThemeToggle({ fixed = false, menu = false }: { fixed?: boolean; menu?: boolean }) {
   const [mode, setMode] = useState<ThemeMode | null>(null);
 
   useEffect(() => {
@@ -53,6 +53,19 @@ export function ThemeToggle({ fixed = false }: { fixed?: boolean }) {
       document.documentElement.setAttribute("data-theme", next);
       return next;
     });
+  }
+
+  // In the menu: one line like the others (All apps, Logout), same look in every app.
+  if (menu) {
+    const label = mode === "dark" ? "Light mode" : "Dark mode";
+    return (
+      <button type="button" className="as-nav-link" onClick={toggle} title={label}>
+        <span className="nav-icon" aria-hidden>
+          {mode === "dark" ? <SunIcon /> : <MoonIcon />}
+        </span>
+        <span className="nav-label">{label}</span>
+      </button>
+    );
   }
 
   if (mode === null) {
