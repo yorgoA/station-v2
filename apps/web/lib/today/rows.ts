@@ -1,3 +1,4 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll } from "../supabase/fetch-all";
 
 /** Small helpers shared by everything that reads the figures of /today and of the manager home. */
@@ -29,6 +30,22 @@ export function joined<T>(node: Joined<T>): T | null {
 export type Amount = number | string | null;
 
 export type RegionRow = { id: string; code: string; name: string };
+
+/**
+ * The stations in use, in the order they were added, so a new station goes to
+ * the end of every list instead of moving the others.
+ */
+export async function readActiveRegions(supabase: SupabaseClient): Promise<RegionRow[]> {
+  return unwrap<RegionRow>(
+    "regions",
+    await supabase
+      .from("regions")
+      .select("id, code, name")
+      .eq("is_active", true)
+      .order("created_at")
+      .order("name")
+  );
+}
 
 export function num(value: Amount): number {
   const n = Number(value ?? 0);

@@ -245,6 +245,32 @@ test.describe("manager home and /today agree", () => {
     await ctx.dispose();
   });
 
+  // Read-only. Limited to one station, /today shows that station's share of the same rows.
+  test("the stations of /today add up to the page of all of them", async () => {
+    const ctx = await contextFor("manager");
+    const all = await (await ctx.get("/api/today")).json();
+    expect(all.region).toBe("all");
+    expect(all.regions.length).toBeGreaterThan(0);
+    let billed = 0;
+    let billCount = 0;
+    for (const station of all.regions as Array<{ code: string }>) {
+      const res = await ctx.get(`/api/today?region=${station.code}`);
+      expect(res.status()).toBe(200);
+      const one = await res.json();
+      expect(one.region).toBe(station.code);
+      // One station, so one bar for what counts as a large bill.
+      expect(one.lateLargeBills.thresholds).toHaveLength(1);
+      billed += one.bills.billed;
+      billCount += one.bills.billCount;
+    }
+    expect(billCount).toBe(all.bills.billCount);
+    expect(Math.abs(billed - all.bills.billed)).toBeLessThan(1);
+    // A station the app does not know shows every station.
+    const unknown = await (await ctx.get("/api/today?region=no-such-station")).json();
+    expect(unknown.region).toBe("all");
+    await ctx.dispose();
+  });
+
   test("the generator kWh is read from the server, not from the browser", async () => {
     const ctx = await contextFor("manager");
     const res = await ctx.get("/api/reports/generator-readings?region=mrah");

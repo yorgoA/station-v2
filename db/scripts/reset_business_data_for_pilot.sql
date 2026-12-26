@@ -2,7 +2,7 @@
 --
 -- KEPT (never touched by this script):
 --   app_users              -- your 4 real accounts
---   regions                -- mrah / printania
+--   regions                -- mrah / printania / marchaaya
 --   billing_types          -- metered / amp-only / both / fixed-monthly
 --   ampere_price_tiers     -- current ampere pricing table
 --

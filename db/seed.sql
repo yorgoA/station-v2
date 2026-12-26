@@ -7,7 +7,8 @@ begin;
 insert into regions (code, name, is_active)
 values
   ('mrah', 'Mrah Ghanem', true),
-  ('printania', 'Printania', true)
+  ('printania', 'Printania', true),
+  ('marchaaya', 'Mar Chaaya', true)
 on conflict (code)
 do update set
   name = excluded.name,

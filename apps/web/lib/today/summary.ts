@@ -3,8 +3,9 @@ import { ENTRY_UNLOCK_DAY } from "../constants/months";
 import { formatNumber } from "../format";
 import { readDollarRate } from "../settings/dollar-rate-store";
 import type { TodayAlert, TodayLateBillCustomer, TodaySummary } from "../types/today";
+import { aLargeBill } from "./large-bill-rule";
 import { readMonthFigures } from "./month-figures";
-import { joined, money, num, readAll, unwrap, type Amount, type Joined, type RegionRow } from "./rows";
+import { joined, money, num, readActiveRegions, readAll, unwrap, type Amount, type Joined } from "./rows";
 import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from "./station-day";
 
 /**
@@ -12,10 +13,19 @@ import { addDays, addMonths, dayKeyInZone, daysBetween, startOfDayInZone } from 
  * writes, and no amount is recalculated -- money comes from the bills and
  * payments exactly as they were posted. The figures of the month itself come
  * from readMonthFigures(), which the manager home reads too.
+ *
+ * The page can be limited to one station: every figure and every alert is then
+ * that station's only, read from the same rows, so the stations add up to the
+ * page of all of them.
  */
 
 type PaymentRow = { amount: Amount; created_at: string; customers: Joined<{ region_id: string }> };
-type WaitingLogRow = { collected_amount: Amount; currency: string | null; scanned_at: string };
+type WaitingLogRow = {
+  collected_amount: Amount;
+  currency: string | null;
+  scanned_at: string;
+  region_id: string;
+};
 type BatchRow = {
   month_key: string;
   region_id: string;
@@ -86,7 +96,9 @@ const APPROVAL_WAIT_WARNING_DAYS = 3;
 /** "Readings not sent yet" is only raised this close to the end of the entry window. */
 const ENTRY_CLOSING_ALERT_DAYS = 7;
 /** A bill above this many dollars is a large bill. */
-const LARGE_BILL_USD = 1000;
+const LARGE_BILL_USD = 50;
+/** Printania's customers are bigger (a hotel, cafes), so its bar is higher. Keyed by station code. */
+const LARGE_BILL_USD_BY_REGION: Record<string, number> = { printania: 500 };
 /** Customers have until this day of the month to pay. */
 const LATE_BILL_DUE_DAY = 10;
 
@@ -108,9 +120,13 @@ function billDueDayKey(monthKey: string, postedDayKey: string): string {
   return afterPosting < latest ? afterPosting : latest;
 }
 
+/**
+ * @param options.regionCode  a station's code limits the page to it; anything else shows every station
+ */
 export async function buildTodaySummary(
   supabase: SupabaseClient,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options: { regionCode?: string | null } = {}
 ): Promise<TodaySummary> {
   const todayKey = dayKeyInZone(now);
   const yesterdayKey = addDays(todayKey, -1);
@@ -120,18 +136,17 @@ export async function buildTodaySummary(
   const entryMonthKey = entryMonthFor(todayKey);
 
   const [
-    regionsResult,
-    payments,
-    waitingLogs,
+    regions,
+    weekPayments,
+    allWaitingLogs,
     latestBillResult,
     openBatchesResult,
     entryBatchesResult,
-    billableCustomers,
-    correctedResult,
+    allBillableCustomers,
     tariffs,
     dollarRateState
   ] = await Promise.all([
-    supabase.from("regions").select("id, code, name").eq("is_active", true).order("name"),
+    readActiveRegions(supabase),
     // Only payments a person recorded in the app. Rows loaded from the old
     // system carry no recorder and the date of the load, not of the cash.
     readAll<PaymentRow>("payments", (from, to) =>
@@ -147,7 +162,7 @@ export async function buildTodaySummary(
     readAll<WaitingLogRow>("collector logs", (from, to) =>
       supabase
         .from("qr_collection_logs")
-        .select("id, collected_amount, currency, scanned_at")
+        .select("id, collected_amount, currency, scanned_at, region_id")
         .eq("status", "pending_employee_validation")
         .order("id")
         .range(from, to)
@@ -167,11 +182,6 @@ export async function buildTodaySummary(
         .order("id")
         .range(from, to)
     ),
-    supabase
-      .from("qr_collection_logs")
-      .select("id", { count: "exact", head: true })
-      .eq("modified_by_employee", true)
-      .gte("validated_by_employee_at", weekStartIso),
     // One row per month that has a kWh price.
     readAll<TariffRow>("monthly prices", (from, to) =>
       supabase.from("monthly_kwh_tariffs").select("month_key").order("month_key").range(from, to)
@@ -179,20 +189,25 @@ export async function buildTodaySummary(
     readDollarRate(supabase)
   ]);
 
-  const regions = unwrap<RegionRow>("regions", regionsResult);
   const regionById = new Map(regions.map((region) => [region.id, region]));
   const regionName = (id: string) => regionById.get(id)?.name ?? "Unknown region";
+  // One station only, when its code was asked for.
+  const onlyRegion = regions.find((region) => region.code === options.regionCode) ?? null;
+  const shownRegions = onlyRegion ? [onlyRegion] : regions;
+  const inView = (regionId: string | null | undefined) => !onlyRegion || regionId === onlyRegion.id;
+
+  const payments = weekPayments.filter((payment) => inView(joined(payment.customers)?.region_id));
+  const waitingLogs = allWaitingLogs.filter((log) => inView(log.region_id));
+  const billableCustomers = allBillableCustomers.filter((customer) => inView(customer.region_id));
   const billMonthKey =
     unwrap<{ month_key: string }>("latest bill month", latestBillResult)[0]?.month_key ?? null;
-  const openBatches = unwrap<BatchRow>("open batches", openBatchesResult);
+  const openBatches = unwrap<BatchRow>("open batches", openBatchesResult).filter((batch) =>
+    inView(batch.region_id)
+  );
   const entryBatches = unwrap<{ region_id: string; status: string }>(
     "entry month batches",
     entryBatchesResult
-  );
-  if (correctedResult.error) {
-    throw new Error(`Summary: reading corrected collections failed: ${correctedResult.error.message}`);
-  }
-  const correctedCount = correctedResult.count ?? 0;
+  ).filter((batch) => inView(batch.region_id));
 
   const waitingApprovalMonths = Array.from(
     new Set(openBatches.filter((batch) => batch.status === "pending_review").map((batch) => batch.month_key))
@@ -202,21 +217,45 @@ export async function buildTodaySummary(
   // LBP for 1 USD: the station's dollar rate, the one every screen shows dollars with.
   const dollarRate = dollarRateState.rate;
 
-  const [monthFigures, largeUnpaidBills] = await Promise.all([
-    readMonthFigures(supabase, billMonthKey, regions),
-    // Unpaid bills above the dollar threshold at the station's dollar rate.
-    readAll<LargeBillRow>("large unpaid bills", (from, to) =>
-      supabase
+  // What makes a bill large, per station shown.
+  const largeBillUsd = (regionId: string) =>
+    LARGE_BILL_USD_BY_REGION[regionById.get(regionId)?.code ?? ""] ?? LARGE_BILL_USD;
+  const lowestLargeBillUsd = onlyRegion
+    ? largeBillUsd(onlyRegion.id)
+    : Math.min(LARGE_BILL_USD, ...regions.map((region) => largeBillUsd(region.id)));
+  const largeBillThresholds = shownRegions.map((region) => ({
+    code: region.code,
+    name: region.name,
+    thresholdUsd: largeBillUsd(region.id)
+  }));
+
+  const [monthFigures, largeUnpaidBills, correctedResult] = await Promise.all([
+    readMonthFigures(supabase, billMonthKey, regions, onlyRegion?.id),
+    // Unpaid bills above the lowest dollar bar at the station's dollar rate;
+    // each bill is then held against the bar of its own station.
+    readAll<LargeBillRow>("large unpaid bills", (from, to) => {
+      const query = supabase
         .from("bills")
         .select(
           "id, customer_id, month_key, region_id, amount, remaining_amount, created_at, customers!inner(customer_number, full_name)"
         )
         .gt("remaining_amount", 0)
-        .gt("amount", LARGE_BILL_USD * dollarRate)
-        .order("id")
-        .range(from, to)
-    )
+        .gt("amount", lowestLargeBillUsd * dollarRate);
+      return (onlyRegion ? query.eq("region_id", onlyRegion.id) : query).order("id").range(from, to);
+    }),
+    (() => {
+      const query = supabase
+        .from("qr_collection_logs")
+        .select("id", { count: "exact", head: true })
+        .eq("modified_by_employee", true)
+        .gte("validated_by_employee_at", weekStartIso);
+      return onlyRegion ? query.eq("region_id", onlyRegion.id) : query;
+    })()
   ]);
+  if (correctedResult.error) {
+    throw new Error(`Summary: reading corrected collections failed: ${correctedResult.error.message}`);
+  }
+  const correctedCount = correctedResult.count ?? 0;
 
   // ---- cash --------------------------------------------------------------
   const totalByDay = new Map<string, number>();
@@ -250,7 +289,7 @@ export async function buildTodaySummary(
   type LateEntry = Omit<TodayLateBillCustomer, "daysLate"> & { firstDueDayKey: string };
   const lateByCustomer = new Map<string, LateEntry>();
   for (const bill of largeUnpaidBills) {
-    if (num(bill.amount) / dollarRate <= LARGE_BILL_USD) continue;
+    if (num(bill.amount) / dollarRate <= largeBillUsd(bill.region_id)) continue;
     const dueDayKey = billDueDayKey(bill.month_key, dayKeyInZone(new Date(bill.created_at)));
     if (todayKey <= dueDayKey) continue;
 
@@ -294,7 +333,7 @@ export async function buildTodaySummary(
     warnings.push({
       level: "warning",
       kind: "large-bills",
-      title: `${lateCustomers.length} ${lateCustomers.length === 1 ? "customer has" : "customers have"} a bill above ${formatNumber(LARGE_BILL_USD)} USD still unpaid`,
+      title: `${formatNumber(lateCustomers.length)} ${lateCustomers.length === 1 ? "customer has" : "customers have"} ${aLargeBill(largeBillThresholds)} still unpaid`,
       detail: `${named.join(", ")}${others > 0 ? ` and ${others} more` : ""}.`
     });
   }
@@ -334,7 +373,7 @@ export async function buildTodaySummary(
     const sentRegions = new Set(
       entryBatches.filter((batch) => batch.status !== "draft").map((batch) => batch.region_id)
     );
-    for (const region of regions) {
+    for (const region of shownRegions) {
       if (!regionsWithCustomers.has(region.id) || sentRegions.has(region.id)) continue;
       (entryDaysLeft <= 2 ? warnings : notes).push({
         level: entryDaysLeft <= 2 ? "warning" : "info",
@@ -369,11 +408,13 @@ export async function buildTodaySummary(
     generatedAt: now.toISOString(),
     todayKey,
     dollarRate,
+    region: onlyRegion?.code ?? "all",
+    regions: regions.map((region) => ({ code: region.code, name: region.name })),
     cash: {
       todayTotal: money(totalByDay.get(todayKey) ?? 0),
       todayCount,
       yesterdayTotal: money(totalByDay.get(yesterdayKey) ?? 0),
-      byRegion: regions.map((region) => ({
+      byRegion: shownRegions.map((region) => ({
         code: region.code,
         name: region.name,
         total: money(todayByRegion.get(region.id) ?? 0)
@@ -388,7 +429,7 @@ export async function buildTodaySummary(
     },
     bills: monthFigures.bills,
     lateLargeBills: {
-      thresholdUsd: LARGE_BILL_USD,
+      thresholds: largeBillThresholds,
       dueDay: LATE_BILL_DUE_DAY,
       customers: lateCustomers,
       remaining: money(lateCustomers.reduce((sum, customer) => sum + customer.remaining, 0)),

@@ -2,7 +2,17 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { receivedDayKey } from "../payments/received-day";
 import { readDollarRate } from "../settings/dollar-rate-store";
 import { readMonthFigures } from "../today/month-figures";
-import { joined, money, num, readAll, unwrap, type Amount, type Joined, type RegionRow } from "../today/rows";
+import {
+  joined,
+  money,
+  num,
+  readActiveRegions,
+  readAll,
+  unwrap,
+  type Amount,
+  type Joined,
+  type RegionRow
+} from "../today/rows";
 import type {
   ManagerBillRow,
   ManagerBillsList,
@@ -62,14 +72,13 @@ type FreeBillRow = {
 /** The month and region a list is for. With no month asked, the newest month with bills. */
 async function readScope(supabase: SupabaseClient, options: ManagerListOptions): Promise<Scope> {
   const asked = options.monthKey && MONTH_KEY_PATTERN.test(options.monthKey) ? options.monthKey : null;
-  const [regionsResult, latestBillResult, dollarRate] = await Promise.all([
-    supabase.from("regions").select("id, code, name").eq("is_active", true).order("name"),
+  const [allRegions, latestBillResult, dollarRate] = await Promise.all([
+    readActiveRegions(supabase),
     asked
       ? Promise.resolve({ data: [{ month_key: asked }], error: null })
       : supabase.from("bills").select("month_key").order("month_key", { ascending: false }).limit(1),
     readDollarRate(supabase)
   ]);
-  const allRegions = unwrap<RegionRow>("regions", regionsResult);
   const latest = unwrap<{ month_key: string }>("latest bill month", latestBillResult)[0]?.month_key;
   const onlyRegion = allRegions.find((region) => region.code === options.regionCode) ?? null;
   return {

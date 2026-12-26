@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readMonthFigures } from "../today/month-figures";
-import { num, unwrap, type Amount, type RegionRow } from "../today/rows";
+import { num, readActiveRegions, unwrap, type Amount } from "../today/rows";
 import { addDays, startOfDayInZone } from "../today/station-day";
 import { buildTodaySummary, entryMonthFor, monthName } from "../today/summary";
 import type { ManagerAlert, ManagerCorrectedCollection, ManagerMonthSummary } from "../types/manager-month";
@@ -37,11 +37,7 @@ export async function buildManagerMonth(
   options: { monthKey?: string | null; regionCode?: string | null },
   now: Date = new Date()
 ): Promise<ManagerMonthSummary> {
-  const [today, regionsResult] = await Promise.all([
-    buildTodaySummary(supabase, now),
-    supabase.from("regions").select("id, code, name").eq("is_active", true).order("name")
-  ]);
-  const regions = unwrap<RegionRow>("regions", regionsResult);
+  const [today, regions] = await Promise.all([buildTodaySummary(supabase, now), readActiveRegions(supabase)]);
   const onlyRegion = regions.find((region) => region.code === options.regionCode) ?? null;
   const shownRegions = onlyRegion ? [onlyRegion] : regions;
 

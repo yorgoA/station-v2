@@ -25,42 +25,82 @@ export default function TodayPage() {
   const [refreshError, setRefreshError] = useState<string | null>(null);
   /** A refusal from the server that sending the person elsewhere would not fix. */
   const [refusal, setRefusal] = useState<string | null>(null);
+  /** "all", or the code of the station the page is limited to. */
+  const [station, setStation] = useState("all");
+  const stationRef = useRef("all");
+  /** The station whose figures are on screen. */
+  const shownStationRef = useRef("all");
   const loadingRef = useRef(false);
+  /** Counts the requests sent, so an answer that a newer request has replaced is dropped. */
+  const requestRef = useRef(0);
 
-  const load = useCallback(async () => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
-    setRefreshing(true);
-    try {
-      const response = await fetch("/api/today", { cache: "no-store" });
-      if (response.status === 401) {
-        router.replace("/login");
-        return;
-      }
-      if (response.status === 403) {
-        const { data: session } = await supabase.auth.getUser();
-        const role =
-          (session.user?.user_metadata?.role as string | undefined) ??
-          (session.user?.app_metadata?.role as string | undefined);
-        if (role !== "owner" && role !== "manager") {
-          router.replace(homePathForRole(role));
+  /** @param replace  start even while another request is running (the station was changed) */
+  const load = useCallback(
+    async (replace = false) => {
+      if (loadingRef.current && !replace) return;
+      const request = ++requestRef.current;
+      const isCurrent = () => request === requestRef.current;
+      loadingRef.current = true;
+      setRefreshing(true);
+      try {
+        const wanted = stationRef.current;
+        const response = await fetch(
+          wanted === "all" ? "/api/today" : `/api/today?region=${encodeURIComponent(wanted)}`,
+          { cache: "no-store" }
+        );
+        if (!isCurrent()) return;
+        if (response.status === 401) {
+          router.replace("/login");
           return;
         }
-        const body = (await response.json().catch(() => ({}))) as { error?: string };
-        setRefusal(body.error ?? "This account cannot open this page.");
-        return;
+        if (response.status === 403) {
+          const { data: session } = await supabase.auth.getUser();
+          const role =
+            (session.user?.user_metadata?.role as string | undefined) ??
+            (session.user?.app_metadata?.role as string | undefined);
+          if (role !== "owner" && role !== "manager") {
+            router.replace(homePathForRole(role));
+            return;
+          }
+          const body = (await response.json().catch(() => ({}))) as { error?: string };
+          if (isCurrent()) setRefusal(body.error ?? "This account cannot open this page.");
+          return;
+        }
+        if (!response.ok) throw new Error(`Unexpected status ${response.status}`);
+        const summary = (await response.json()) as TodayResponse;
+        if (!isCurrent()) return;
+        setData(summary);
+        // The server answers "all" for a station it does not know (any more).
+        shownStationRef.current = summary.region;
+        stationRef.current = summary.region;
+        setStation(summary.region);
+        setRefreshError(null);
+        setRefusal(null);
+      } catch {
+        if (!isCurrent()) return;
+        // The figures on screen are still the previous station's: go back to it.
+        stationRef.current = shownStationRef.current;
+        setStation(shownStationRef.current);
+        setRefreshError("Could not refresh.");
+      } finally {
+        if (isCurrent()) {
+          loadingRef.current = false;
+          setRefreshing(false);
+        }
       }
-      if (!response.ok) throw new Error(`Unexpected status ${response.status}`);
-      setData((await response.json()) as TodayResponse);
-      setRefreshError(null);
-      setRefusal(null);
-    } catch {
-      setRefreshError("Could not refresh.");
-    } finally {
-      loadingRef.current = false;
-      setRefreshing(false);
-    }
-  }, [router, supabase]);
+    },
+    [router, supabase]
+  );
+
+  const chooseStation = useCallback(
+    (code: string) => {
+      if (code === stationRef.current) return;
+      stationRef.current = code;
+      setStation(code);
+      load(true);
+    },
+    [load]
+  );
 
   useEffect(() => {
     load();
@@ -111,7 +151,7 @@ export default function TodayPage() {
           {refreshError ? (
             <>
               <p role="alert">Could not load today&apos;s figures. Check the connection and try again.</p>
-              <button type="button" onClick={load} disabled={refreshing}>
+              <button type="button" onClick={() => load()} disabled={refreshing}>
                 Try again
               </button>
             </>
@@ -132,9 +172,11 @@ export default function TodayPage() {
   return (
     <TodayView
       data={data}
+      station={station}
+      onStation={chooseStation}
       refreshing={refreshing}
       refreshError={refreshError}
-      onRefresh={load}
+      onRefresh={() => load()}
       onSignOut={signOut}
       allAppsHref={allAppsHref}
     />

@@ -82,8 +82,11 @@ export type TodayLateBillCustomer = {
 };
 
 export type TodayLateLargeBills = {
-  /** A bill is "large" above this many dollars, at the station's dollar rate. */
-  thresholdUsd: number;
+  /**
+   * A bill is "large" above this many dollars, at the station's dollar rate.
+   * The bar is not the same everywhere: one line per station shown.
+   */
+  thresholds: Array<TodayRegionRef & { thresholdUsd: number }>;
   /** A bill is late once this day of the month has passed after its posting. */
   dueDay: number;
   /** Largest amount first. */
@@ -115,6 +118,10 @@ export type TodaySummary = {
   todayKey: string;
   /** LBP for 1 USD: the station's dollar rate, for showing amounts in dollars. */
   dollarRate: number;
+  /** "all", or the code of the one station every figure is limited to. */
+  region: string;
+  /** The stations the page can be limited to. */
+  regions: TodayRegionRef[];
   cash: TodayCash;
   bills: TodayBills;
   lateLargeBills: TodayLateLargeBills;

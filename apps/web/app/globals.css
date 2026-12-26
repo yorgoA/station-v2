@@ -1444,6 +1444,59 @@ input::placeholder {
   background: var(--warning);
 }
 
+/* All the stations, or one of them. The row scrolls sideways on a narrow phone. */
+.today-stations {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface-2);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.today-stations::-webkit-scrollbar {
+  display: none;
+}
+
+.today-stations button {
+  flex: 1 0 auto;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.today-stations button:hover {
+  background: var(--surface-3);
+}
+
+.today-stations button.is-on {
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* While another station's figures load, the ones on screen are the previous station's. */
+.today-body {
+  transition: opacity 0.15s ease;
+}
+
+.today-body.is-switching {
+  opacity: 0.45;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .today-body {
+    transition: none;
+  }
+}
+
 /* The one alert that sits above everything: tap it to jump to the list. */
 .today-banner {
   display: flex;
@@ -1497,6 +1550,20 @@ input::placeholder {
   min-width: 0;
   font-weight: 600;
   overflow-wrap: anywhere;
+}
+
+/* "Show all 59 customers", under the first few. */
+.today-more {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.today-more:hover {
+  background: var(--surface-2);
 }
 
 .today-late-rule {
