@@ -17,7 +17,7 @@ The provider currently serves three regions/stations — **Mrah Ghanem** (`mrah`
 
 | Role | Can do |
 |---|---|
-| **Manager** | Approve/reject monthly billing batches (with mandatory note on rejection), manage pricing settings, enter generator kWh per month/region, see the month at a glance and the lists behind its numbers, manage accounts. |
+| **Manager** | Approve/reject monthly billing batches (with mandatory note on rejection), manage pricing settings, enter generator kWh per month/region, see the month at a glance and the lists behind its numbers, manage accounts. **Phone view** in the menu opens the owner's `/today` page. |
 | **Employee** | Enter monthly meter readings, record payments/receipts, submit batches for manager review, limited customer edits (phone, box number, building, status), validate collector handoffs. |
 | **Collector** | Scan a customer QR/number, log a cash collection amount with a photo receipt. |
 | **Owner** | Open the read-only `/today` page (cash collected today, the month's bills, energy, what needs attention), for all the stations or one at a time. No menu, no other page, no action; made to be added to a phone's home screen. |

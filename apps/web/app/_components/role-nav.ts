@@ -1,7 +1,10 @@
 import type { NavItem } from "./app-shell";
 
+// "Phone view" is /today: today's cash and the month on one screen, made for a phone. It has no
+// menu of its own; its top line comes back to the dashboard.
 export const managerNavItems: NavItem[] = [
   { href: "/manager/dashboard", label: "Dashboard", icon: "dashboard" },
+  { href: "/today", label: "Phone view", icon: "phone" },
   { href: "/manager/customers", label: "Customers", icon: "customers" },
   { href: "/manager/monitors", label: "Monitors", icon: "customers" },
   { href: "/manager/approvals", label: "Approvals", icon: "approvals" },
