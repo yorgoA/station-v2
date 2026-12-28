@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { IBM_Plex_Sans } from "next/font/google";
+import { headers } from "next/headers";
 import { Presence } from "./_components/presence";
 import "./globals.css";
 
@@ -28,10 +29,19 @@ export const metadata: Metadata = {
 const NO_FLASH_THEME_SCRIPT = `(function(){try{var t=localStorage.getItem('station_v2_theme');if(t==='light'||t==='dark'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();`;
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  // This request's nonce (middleware.ts): the script below is written in the page itself, so it
+  // must carry it. Reading it also makes every page render per request, which a nonce needs.
+  const nonce = headers().get("x-nonce") ?? undefined;
+
   return (
     <html lang="en" data-app="electricity" className={plexSans.variable}>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }} />
+        {/* A browser hides a nonce once the page is read, so React is told not to compare it. */}
+        <script
+          nonce={nonce}
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: NO_FLASH_THEME_SCRIPT }}
+        />
       </head>
       <body>
         {children}
