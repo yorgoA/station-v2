@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { buildCsp } from "./lib/csp";
 import { apiRateLimiter } from "./lib/rate-limit";
 
 /**
@@ -14,6 +15,25 @@ import { apiRateLimiter } from "./lib/rate-limit";
  * 404 on their own.
  */
 const legacyRoutes = new Set(["/billing/entry", "/billing/preview", "/billing/print"]);
+
+/**
+ * Lets a page through with this request's Content-Security-Policy (lib/csp.ts):
+ * a fresh, unguessable nonce for every request. Next.js reads the nonce from
+ * the request's copy of the header and puts it on its own scripts; the browser
+ * gets the same header and refuses any script without it.
+ */
+function pageWithCsp(request: NextRequest) {
+  const nonce = btoa(crypto.randomUUID());
+  const csp = buildCsp(nonce);
+
+  const headers = new Headers(request.headers);
+  headers.set("x-nonce", nonce);
+  headers.set("Content-Security-Policy", csp);
+
+  const response = NextResponse.next({ request: { headers } });
+  response.headers.set("Content-Security-Policy", csp);
+  return response;
+}
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -50,9 +70,11 @@ export async function middleware(request: NextRequest) {
   if (legacyRoutes.has(pathname) || pathname.startsWith("/billing/print/")) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
-  return NextResponse.next();
+  return pageWithCsp(request);
 }
 
+// Every page and every API route; not the files Next.js serves as they are, nor pictures and
+// the home-screen manifest.
 export const config = {
-  matcher: ["/billing/:path*", "/api/:path*"]
+  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|webmanifest)$).*)"]
 };

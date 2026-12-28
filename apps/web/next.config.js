@@ -30,10 +30,44 @@ const oldReports = [
   ["/manager/reports/audit", "/manager/approvals/history"]
 ];
 
+/**
+ * Sent with every answer. The Content-Security-Policy is not here: it changes
+ * with every request (a nonce) and is set in middleware.ts.
+ */
+const securityHeaders = [
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  // The whole app is private: keep it out of search engines.
+  { key: "X-Robots-Tag", value: "noindex, nofollow" }
+];
+
+/**
+ * The app's old address, from before the company domain. The shared sign-in
+ * only works on the company domain, so anyone arriving on the old address is
+ * sent to the same page there. Only this exact name: the addresses Vercel makes
+ * for a pull request, and localhost, are left alone. /api/cron/* is left out
+ * too: Vercel's scheduler calls the old address and does not follow a redirect.
+ */
+const oldAddress = {
+  source: "/:path((?!api/cron/).*)",
+  has: [{ type: "host", value: "station-v2\\.vercel\\.app" }],
+  destination: "https://electricity.station-aoun.com/:path",
+  permanent: false
+};
+
 const nextConfig = {
   reactStrictMode: true,
+  async headers() {
+    return [{ source: "/:path*", headers: securityHeaders }];
+  },
   async redirects() {
-    return oldReports.map(([source, destination]) => ({ source, destination, permanent: false }));
+    return [
+      oldAddress,
+      ...oldReports.map(([source, destination]) => ({ source, destination, permanent: false }))
+    ];
   },
   env: {
     // Inlined at build time; shown in the footer build badge so we can tell
