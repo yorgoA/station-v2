@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readDollarRate } from "./settings/dollar-rate-store";
 import { readMonthFigures } from "./today/month-figures";
-import { num, unwrap, type Amount, type RegionRow } from "./today/rows";
+import { num, readActiveRegions, unwrap, type Amount } from "./today/rows";
 
 /**
  * One billing month for the portal's KPI page: what each region billed and collected, and the
@@ -43,12 +43,11 @@ export type PortalKpis = {
 type TariffRow = { kwh_price: Amount; usd_rate: Amount };
 
 export async function readPortalKpis(supabase: SupabaseClient, month: string): Promise<PortalKpis> {
-  const [regionsResult, tariffResult, screens] = await Promise.all([
-    supabase.from("regions").select("id, code, name").eq("is_active", true).order("name"),
+  const [regions, tariffResult, screens] = await Promise.all([
+    readActiveRegions(supabase),
     supabase.from("monthly_kwh_tariffs").select("kwh_price, usd_rate").eq("month_key", month),
     readDollarRate(supabase)
   ]);
-  const regions = unwrap<RegionRow>("regions", regionsResult);
   const tariff = unwrap<TariffRow>("the kWh price", tariffResult)[0] ?? null;
   const { bills, energy } = await readMonthFigures(supabase, month, regions);
 

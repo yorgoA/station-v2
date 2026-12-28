@@ -2,7 +2,7 @@
 
 Station V2 is the billing and operations system for a private electricity generator provider (subscribers pay a private generator operator for power, on top of/instead of unreliable national grid supply — a common setup in Lebanon). It replaces a Google Sheets–based workflow (the "V1" system, `electricity-mvp` / `Station_V2/`) with a proper Postgres-backed app: customer records, monthly meter-reading billing, payment tracking, a manager-review workflow, and loss/collections reporting.
 
-The provider currently serves two regions/stations — **Mrah Ghanem** (`mrah`) and **Printania** (`printania`) — each with its own generator, customers, and monthly billing batch.
+The provider currently serves three regions/stations — **Mrah Ghanem** (`mrah`), **Printania** (`printania`) and **Mar Chaaya** (`marchaaya`) — each with its own generator, customers, and monthly billing batch. Mar Chaaya was added empty (migration `020`); its customers are loaded later. The Today page, the manager home and the portal's KPI page read the stations from `regions`; the station filters and forms read `apps/web/lib/constants/stations.ts`.
 
 ## What the app actually does
 
@@ -20,7 +20,7 @@ The provider currently serves two regions/stations — **Mrah Ghanem** (`mrah`) 
 | **Manager** | Approve/reject monthly billing batches (with mandatory note on rejection), manage pricing settings, enter generator kWh per month/region, see the month at a glance and the lists behind its numbers, manage accounts. |
 | **Employee** | Enter monthly meter readings, record payments/receipts, submit batches for manager review, limited customer edits (phone, box number, building, status), validate collector handoffs. |
 | **Collector** | Scan a customer QR/number, log a cash collection amount with a photo receipt. |
-| **Owner** | Open the read-only `/today` page (cash collected today, the month's bills, energy, what needs attention). No menu, no other page, no action; made to be added to a phone's home screen. |
+| **Owner** | Open the read-only `/today` page (cash collected today, the month's bills, energy, what needs attention), for all the stations or one at a time. No menu, no other page, no action; made to be added to a phone's home screen. |
 
 ## The billing calculations
 
@@ -127,7 +127,7 @@ Core tables (see [`db/schema.sql`](db/schema.sql)):
 - `customer_changes` — every change to a customer's details (name, phone, billing type, ampere, discount…): what changed, when, by whom; rows cannot be updated or deleted
 - `qr_collection_logs` — collector scan → employee validation handoff. Confirming a log goes through `validate_qr_collection()`: the payment and the log's status change together or not at all, and dollars are converted at that month's `monthly_kwh_tariffs.usd_rate`
 - `generator_monthly_readings` — generator kWh output per month/region, used for loss analysis
-- `billing_settings` — one row: bill rounding, and `dollar_rate` (LBP for 1 USD, 87 000 to start with). The dollar rate only shows amounts in dollars on the manager home and the Today page, and measures the "bill above 1 000 USD" alert; manager and employee can change it. No bill or payment is calculated with it: a printed bill's USD line and a collector's dollars use the month's own `monthly_kwh_tariffs.usd_rate`
+- `billing_settings` — one row: bill rounding, and `dollar_rate` (LBP for 1 USD, 87 000 to start with). The dollar rate only shows amounts in dollars on the manager home and the Today page, and measures the "large bill not paid" alert (a bill above 500 USD in Printania, above 50 USD in the other stations, still unpaid after the 10th; the bars are in `apps/web/lib/today/summary.ts`); manager and employee can change it. No bill or payment is calculated with it: a printed bill's USD line and a collector's dollars use the month's own `monthly_kwh_tariffs.usd_rate`
 
 `amp-only` and `both` billing types now exist in `billing_types` seed data alongside `metered`/`fixed-monthly`, matching V1's five categories (`free` is the separate `customers.is_free_customer` flag). The employee entry UI still only exposes `metered`/`fixed-monthly` today — extending it to the other two is a fast-follow, not done in this pass.
 

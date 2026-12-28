@@ -12,6 +12,10 @@ with checks as (
     exists (select 1 from regions where code = 'printania')
   union all
   select
+    'regions_has_marchaaya',
+    exists (select 1 from regions where code = 'marchaaya')
+  union all
+  select
     'billing_types_has_metered',
     exists (select 1 from billing_types where key = 'metered')
   union all
