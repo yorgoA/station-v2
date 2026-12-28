@@ -4,10 +4,10 @@
 -- Every signed-in browser that has the app open says "I am here" about once a minute
 -- (portal_presence_ping). One line per person, holding the last time they were seen.
 --
--- Only ONE account may read it: the email written in portal_presence_list() below. To change who
--- that is, change the email there and run this file again. Nobody else can read the table, not
--- even an owner or a manager: it has row level security on and no rule, so the only ways in are
--- the two functions.
+-- Only ONE account may read it. Since 021_portal_kpi_viewers.sql that account is written in
+-- portal_owner(), in that file: change the email there, not here. Nobody else can read the table,
+-- not even an owner or a manager: it has row level security on and no rule, so the only ways in
+-- are the two functions.
 --
 -- Safe to run more than once, and before or after the app is updated.
 
