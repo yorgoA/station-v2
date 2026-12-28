@@ -110,7 +110,8 @@ untouched, just not offered as a choice. Committed as `af7374c`.
 
 ## 🚀 station-v2 is now deployed and live
 
-- **URL**: https://station-v2.vercel.app (Vercel project `yorgoas-projects/station-v2`, root
+- **URL**: https://electricity.station-aoun.com since the company domain; it was
+  https://station-v2.vercel.app, which now only redirects (Vercel project `yorgoas-projects/station-v2`, root
   directory `apps/web`, auto-deploys on push to `main`)
 - All Supabase env vars + a dedicated **`station-v2-blob`** Vercel Blob store (kept separate from
   V1's existing `station-counters-blob`, per your own "keep V2 isolated from V1" checklist item)
