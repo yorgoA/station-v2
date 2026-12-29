@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { caller } from "./device-check";
 
 // Shared by the routes under /api/portal: the portal's "Users" page calls them from the manager's
 // browser, with the manager's own session (the cookie shared on the company domain). Only pages
@@ -41,6 +42,22 @@ export function preflight(request: Request) {
 
 export function refused(request: Request) {
   return reply(request, { error: "Not allowed from this site." }, 403);
+}
+
+/**
+ * The person making the request, for the device check (/api/portal/device): anyone signed in,
+ * whether or not their session passed the check yet. Or the refusal to send back.
+ */
+export async function portalCaller(request: Request) {
+  if (!fromPortal(request)) return { refusal: refused(request) };
+  const person = await caller();
+  if (!person) return { refusal: reply(request, { error: "Not signed in." }, 401) };
+  return { person };
+}
+
+/** The message of an error thrown by lib/device-check.ts (it only throws messages for people). */
+export function problem(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
 }
 
 /** A JSON request for one of the app's own handlers. */

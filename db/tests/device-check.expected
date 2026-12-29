@@ -1,0 +1,46 @@
+== The file leaves the switch: off
+owner|f|t|t
+manager|f|f|f
+employee|f|f|t
+collector|f|f|t
+stranger|f|f|f
+== Invite: nothing is refused
+owner|f|t|t
+manager|f|f|f
+employee|f|f|t
+collector|f|f|t
+stranger|f|f|f
+== Required, nobody passed: only the collector goes on
+owner|t|f|f
+manager|t|f|f
+employee|t|f|f
+collector|f|f|t
+stranger|t|f|f
+== Required, sessions that passed: as before
+owner|f|t|t
+manager|f|f|f
+employee|f|f|t
+collector|f|f|t
+stranger|t|f|f
+== Required: a session that passed for someone else does not count
+owner on the manager's session|t|f|f
+== Required: unblocked until later today, then no longer
+employee, new session, unblocked|f|f|t
+employee, new session, unblock over|t|f|f
+== The switch itself
+ERROR:  Not allowed.
+ERROR:  Not allowed.
+still: required
+ERROR:  The switch is off, invite or required.
+now: off
+ERROR:  Confirm on your own device first, then turn this on.
+now: invite
+now: required
+== Closed to a browser, open to the server
+ERROR:  permission denied for table portal_device_keys
+ERROR:  permission denied for table portal_device_nonces
+ERROR:  permission denied for table portal_device_sessions
+ERROR:  permission denied for table portal_device_passes
+ERROR:  permission denied for table portal_device_switch
+ERROR:  permission denied for function second_step_missing
+server reads the switch: required

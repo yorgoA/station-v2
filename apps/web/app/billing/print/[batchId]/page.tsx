@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useParams } from "next/navigation";
 import QRCode from "qrcode";
+import { portalConfirmUrl } from "../../../../lib/portal";
 import { amountToArabicWords } from "../../../../lib/arabic-amount";
 
 const MAINTENANCE_PHONE = "81 455 211";
@@ -166,7 +167,13 @@ export default function BillingPrintBatchPage() {
     if (!batchId) return;
     fetch(`/api/billing/print/${batchId}`)
       .then(async (response) => {
-        const payload = (await response.json()) as PrintPayload & { error?: string };
+        const payload = (await response.json()) as PrintPayload & { error?: string; deviceCheck?: boolean };
+        // Not confirmed on their own device yet, and it is required here: to the portal, and back.
+        const confirmUrl = payload.deviceCheck ? portalConfirmUrl() : null;
+        if (confirmUrl) {
+          window.location.replace(confirmUrl);
+          return;
+        }
         if (!response.ok) throw new Error(payload.error ?? "Failed to load bills for print.");
         setData(payload);
       })

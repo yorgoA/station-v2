@@ -38,6 +38,18 @@ export function portalLoginUrl(portal: Portal, returnTo: string) {
   return `${portal.url}/?next=${encodeURIComponent(returnTo)}`;
 }
 
+/**
+ * Where a signed-in person goes when their session has not passed the device check: the portal's
+ * "Confirm it's you" page, which sends them back to this page afterwards. Opened outside the
+ * company domain, the session is not the portal's: the person starts again at the portal. Null
+ * when this app has no portal at all.
+ */
+export function portalConfirmUrl(): string | null {
+  const portal = portalHere();
+  if (portal) return `${portal.url}/confirm?next=${encodeURIComponent(window.location.href)}`;
+  return PORTAL_URL ? `${PORTAL_URL}/` : null;
+}
+
 /** The portal's home page: the list of the person's apps. */
 export function portalHomeUrl(portal: Portal) {
   return `${portal.url}/`;

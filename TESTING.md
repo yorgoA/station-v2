@@ -25,6 +25,18 @@ Both are required status checks in `main`'s branch protection rule.
 **These checks never run the app.** Sign-in, page rendering and role
 permissions are not tested before a merge, so try changes to those by hand.
 
+## Device check
+
+The database rules, on a throwaway Postgres on your own computer (`brew install postgresql`):
+
+```bash
+bash db/tests/run-device-check-test.sh
+```
+
+The check itself, in a real browser with a simulated device, is played by the portal's tests
+(`npm run e2e` in the `station-portal` repository). They run this app from a clean copy, with a
+throwaway database, and call every API route with a sign-in that has not passed the check.
+
 ## Playwright tests (manual only)
 
 `e2e/` holds browser and API tests that don't write business data. They need a

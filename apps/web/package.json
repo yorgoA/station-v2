@@ -12,6 +12,7 @@
     "format:check": "prettier --check \"app/**/*.{ts,tsx}\" \"lib/**/*.ts\" \"*.{js,ts}\""
   },
   "dependencies": {
+    "@simplewebauthn/server": "^14.2.1",
     "@supabase/ssr": "^0.10.2",
     "@supabase/supabase-js": "^2.105.3",
     "@upstash/ratelimit": "^2.0.8",

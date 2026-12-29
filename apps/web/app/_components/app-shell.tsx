@@ -7,7 +7,7 @@ import { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
-import { portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
+import { portalConfirmUrl, portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { BuildBadge } from "./build-badge";
 import { collectorNavItems, employeeNavItems, managerNavItems } from "./role-nav";
 import { ThemeToggle } from "./theme-toggle";
@@ -205,6 +205,16 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
       if (!user) {
         router.push("/login");
         router.refresh();
+        return;
+      }
+
+      // Not confirmed on their own device yet, and it is required here: to the portal, and back.
+      // The server refuses everything meanwhile (requireRole), whatever this page does.
+      const { data: deviceCheckMissing } = await supabase.rpc("second_step_missing");
+      if (cancelled) return;
+      const confirmUrl = deviceCheckMissing === true ? portalConfirmUrl() : null;
+      if (confirmUrl) {
+        window.location.replace(confirmUrl);
         return;
       }
 

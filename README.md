@@ -150,6 +150,23 @@ Billing Entry shrinks each meter photo on the device (longest side 1280 px, JPEG
 - `scripts/` — guarded maintenance scripts (e.g. counter-image backfill, clearing draft workflow entries)
 - `docs/` — architecture notes
 
+## Device check
+
+People sign in at the portal with one password. After it, the portal can ask for one check by the
+person's own device (Face ID, fingerprint, or the computer's PIN). This app checks the device's
+answer itself and refuses a sign-in that did not pass, **when its switch is on "Required"**.
+
+- **Who:** everyone but the collectors.
+- **The switch:** Off / Offered at sign-in / Required, on the portal's Users page. It starts on Off.
+- **Someone locked out** (forgotten PIN, new phone): "Unblock" on the portal's Users page. The
+  password alone is enough until midnight, and they can set up a device again.
+- **Emergency:** in the Supabase SQL editor,
+  `update public.portal_device_switch set mode = 'off' where id;`
+- **Where it is:** the tables and rules in `db/migrations/022_portal_device_check.sql`, the check in
+  `apps/web/lib/device-check.ts`, its routes in `apps/web/app/api/portal/device/`, and the refusal in
+  `requireRole()` (`apps/web/lib/auth/require-role.ts`). Every new API route must go through
+  `requireRole()`: it is the only place that refuses.
+
 ## Local setup
 
 ```bash

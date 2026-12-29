@@ -15,6 +15,9 @@
 -- only ways in are the three functions.
 --
 -- Safe to run more than once, and before or after the app is updated.
+--
+-- 022_portal_device_check.sql has the newer portal_owner() and portal_kpi_allowed(): change the
+-- email there, and run 022 again after this file.
 
 -- The ONE account the portal keeps its owner pages for. The email is written here and nowhere
 -- else: the Online page and the KPI page both ask this function.

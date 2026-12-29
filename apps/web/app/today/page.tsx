@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { homePathForRole } from "../../lib/auth/role-home";
-import { portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
+import { portalConfirmUrl, portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import type { TodayResponse } from "../../lib/types/today";
 import { TodayView } from "./today-view";
@@ -54,6 +54,13 @@ export default function TodayPage() {
           return;
         }
         if (response.status === 403) {
+          const body = (await response.json().catch(() => ({}))) as { error?: string; deviceCheck?: boolean };
+          // Not confirmed on their own device yet, and it is required here: to the portal, and back.
+          const confirmUrl = body.deviceCheck ? portalConfirmUrl() : null;
+          if (confirmUrl) {
+            window.location.replace(confirmUrl);
+            return;
+          }
           const { data: session } = await supabase.auth.getUser();
           const role =
             (session.user?.user_metadata?.role as string | undefined) ??
@@ -62,7 +69,6 @@ export default function TodayPage() {
             router.replace(homePathForRole(role));
             return;
           }
-          const body = (await response.json().catch(() => ({}))) as { error?: string };
           if (isCurrent()) setRefusal(body.error ?? "This account cannot open this page.");
           return;
         }
