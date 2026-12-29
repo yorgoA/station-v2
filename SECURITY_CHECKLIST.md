@@ -29,6 +29,9 @@ Use this checklist before production cutover.
 ## Application authorization
 - [x] Protect all mutation routes/actions with session + role checks (`requireRole()` on all
       API routes, verified live: unauthenticated requests return 401 across the board).
+- [x] Refuse a sign-in that did not pass the device check, when it is required (`requireRole()`,
+      `db/migrations/022_portal_device_check.sql`; the portal's browser tests call every route
+      with the password alone).
 - [x] Enforce manager-only actions (approvals, settings, batch review/approve are all
       `requireRole(["manager"])`).
 - [x] Enforce employee edit limits (`phone`, `boxNumber`, `building`, `status` only — enforced

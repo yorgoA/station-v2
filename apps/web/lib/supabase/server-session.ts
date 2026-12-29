@@ -14,7 +14,7 @@ export type SessionUser = {
 };
 
 /** Route-handler-scoped Supabase client that reads the caller's auth cookies. */
-function createSupabaseRouteClient() {
+export function createSupabaseRouteClient() {
   if (!supabaseUrl || !supabasePublishableKey) {
     throw new Error(
       "Missing Supabase public env vars. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY."
@@ -44,12 +44,26 @@ function createSupabaseRouteClient() {
  * signed-in user (supabase.auth.updateUser), so it must never drive
  * authorization. requireRole() reads the role from app_users instead.
  */
-export async function getSessionUser(): Promise<SessionUser | null> {
-  const supabase = createSupabaseRouteClient();
+export async function getSessionUser(supabase = createSupabaseRouteClient()): Promise<SessionUser | null> {
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) return null;
 
   return { authUserId: data.user.id, email: data.user.email ?? "" };
+}
+
+/**
+ * True when the caller's session is refused for not having passed the device check ("Confirm
+ * it's you" on the portal). The database decides, for the session the request comes with:
+ * second_step_missing(), db/migrations/022_portal_device_check.sql.
+ *
+ * A database that has not had migration 022 yet has no such function, so no such check. Any
+ * other error is thrown: without an answer nobody is let in.
+ */
+export async function isDeviceCheckMissing(supabase = createSupabaseRouteClient()): Promise<boolean> {
+  const { data, error } = await supabase.rpc("second_step_missing");
+  if (!error) return data === true;
+  if (error.code === "PGRST202") return false;
+  throw error;
 }
 
 /**
