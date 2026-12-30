@@ -3,6 +3,7 @@ import {
   createSupabaseRouteClient,
   getSessionUser,
   isDeviceCheckMissing,
+  isEmployeeViewOn,
   type SessionRole
 } from "../supabase/server-session";
 import { createSupabaseAdminClient } from "../supabase/server-admin";
@@ -11,6 +12,7 @@ import { serverError } from "../api/server-error";
 export type AuthorizedActor = {
   authUserId: string;
   email: string;
+  /** What the person may do now: "employee" for the owner in employee view, whatever their account says. */
   role: SessionRole;
   /** app_users.id — use this for actor_user_id / reviewed_by_user_id / entered_by_user_id columns. */
   appUserId: string;
@@ -28,6 +30,9 @@ export type RequireRoleResult = { actor: AuthorizedActor } | { response: NextRes
  * says the check is required here (db/migrations/022_portal_device_check.sql). This is the only
  * place that does: every route that gives or changes something must come through here.
  *
+ * The portal's owner in "Employee view" is an employee here, and only that
+ * (db/migrations/023_employee_view.sql).
+ *
  * Usage:
  *   const auth = await requireRole(["manager"]);
  *   if ("response" in auth) return auth.response;
@@ -41,17 +46,17 @@ export async function requireRole(allowedRoles: SessionRole[]): Promise<RequireR
   }
 
   const supabase = createSupabaseAdminClient();
-  const [{ data: appUser, error }, deviceCheck] = await Promise.all([
+  const [{ data: appUser, error }, checks] = await Promise.all([
     supabase.from("app_users").select("id, role, is_active").eq("email", sessionUser.email).maybeSingle(),
-    isDeviceCheckMissing(session).then(
-      (missing) => ({ missing, error: null }),
-      (failure: unknown) => ({ missing: true, error: failure })
+    Promise.all([isDeviceCheckMissing(session), isEmployeeViewOn(session)]).then(
+      ([deviceCheckMissing, employeeView]) => ({ deviceCheckMissing, employeeView, error: null }),
+      (failure: unknown) => ({ deviceCheckMissing: true, employeeView: true, error: failure })
     )
   ]);
-  if (error || deviceCheck.error) {
-    return { response: serverError(error ?? deviceCheck.error) };
+  if (error || checks.error) {
+    return { response: serverError(error ?? checks.error) };
   }
-  if (deviceCheck.missing) {
+  if (checks.deviceCheckMissing) {
     return {
       response: NextResponse.json(
         { error: "Confirm it's you first: reload this page.", deviceCheck: true },
@@ -78,7 +83,8 @@ export async function requireRole(allowedRoles: SessionRole[]): Promise<RequireR
     };
   }
 
-  const role = appUser.role as SessionRole;
+  const ownRole = appUser.role as SessionRole;
+  const role = ownRole === "manager" && checks.employeeView ? "employee" : ownRole;
   if (!allowedRoles.includes(role)) {
     return {
       response: NextResponse.json(

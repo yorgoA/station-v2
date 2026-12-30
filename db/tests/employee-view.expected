@@ -1,0 +1,48 @@
+== Off
+owner|f|true||t|t
+== On, for this sign-in only
+switched: true
+owner|t|true|120|f|f
+owner's phone|f|true||t|t
+someone else, same session|f|false||f|f
+real role: manager
+== On: the owner's own doors are closed, the device check's switch included
+ERROR:  Not allowed.
+ERROR:  Not allowed.
+ERROR:  Not allowed.
+ERROR:  Not allowed.
+== Back
+switched back: true
+owner|f|true||t|t
+online page: 0
+== Over by itself
+switched: true
+owner|f|true||t|t
+switched off: true
+notes left: 0
+== Nobody else can
+manager|f|false||f|f
+ERROR:  Only the owner can switch to employee view.
+employee|f|false||f|t
+ERROR:  Only the owner can switch to employee view.
+collector|f|false||f|f
+ERROR:  Only the owner can switch to employee view.
+stranger|f|false||f|f
+ERROR:  Only the owner can switch to employee view.
+ERROR:  permission denied for function employee_view_on
+ERROR:  permission denied for function portal_employee_view
+ERROR:  permission denied for function portal_employee_view_set
+ERROR:  Only the owner can switch to employee view.
+== An owner account that is not a manager here, or is disabled, has nothing to switch
+owner|f|false||t|t
+owner|f|false||t|t
+== With the device check required
+not passed|f|false||f|f
+ERROR:  Only the owner can switch to employee view.
+switched: true
+passed|t|true|120|f|f
+== Closed to a browser, open to the server
+ERROR:  permission denied for table portal_employee_views
+ERROR:  permission denied for table portal_employee_views
+ERROR:  permission denied for function portal_owner_account
+server reads the notes: 1

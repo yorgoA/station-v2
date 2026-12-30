@@ -7,8 +7,10 @@ import { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
+import { screenRole } from "../../lib/auth/screen-role";
 import { portalConfirmUrl, portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { BuildBadge } from "./build-badge";
+import { EmployeeView } from "./employee-view";
 import { collectorNavItems, employeeNavItems, managerNavItems } from "./role-nav";
 import { ThemeToggle } from "./theme-toggle";
 
@@ -152,6 +154,8 @@ function NavIcon({ name }: { name: NavItem["icon"] }) {
 export function AppShell({ title, subtitle, children, navItems, appName, activeHref }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [accessChecked, setAccessChecked] = useState(false);
+  // "Employee view", for the one account that may use it; null for everyone else.
+  const [view, setView] = useState<{ until: string | null } | null>(null);
   const pathname = usePathname();
   const pathnameRef = useRef(pathname);
   pathnameRef.current = pathname;
@@ -210,7 +214,10 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
 
       // Not confirmed on their own device yet, and it is required here: to the portal, and back.
       // The server refuses everything meanwhile (requireRole), whatever this page does.
-      const { data: deviceCheckMissing } = await supabase.rpc("second_step_missing");
+      const [{ data: deviceCheckMissing }, { role, mayView, viewUntil }] = await Promise.all([
+        supabase.rpc("second_step_missing"),
+        screenRole(supabase, user)
+      ]);
       if (cancelled) return;
       const confirmUrl = deviceCheckMissing === true ? portalConfirmUrl() : null;
       if (confirmUrl) {
@@ -218,10 +225,6 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
         return;
       }
 
-      const role =
-        (user.user_metadata?.role as string | undefined) ??
-        (user.app_metadata?.role as string | undefined) ??
-        "employee";
       // An owner account has no area of its own under /manager, /employee or
       // /collector, so every check below sends it back to its single page.
       const homeByRole = homePathForRole(role);
@@ -241,6 +244,7 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
         router.refresh();
         return;
       }
+      setView(mayView ? { until: viewUntil } : null);
       setAccessChecked(true);
     }
 
@@ -292,7 +296,7 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
   const homeHref = resolvedNavItems[0]?.href ?? "/";
 
   return (
-    <div className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"}`}>
+    <div className={`app-shell ${sidebarOpen ? "" : "sidebar-collapsed"} ${view?.until ? "in-view" : ""}`}>
       {/* Phone only: the dark bar with the logo and the button that opens the menu. */}
       <header className="as-topbar">
         <Link className="as-brand" href={homeHref}>
@@ -387,6 +391,7 @@ export function AppShell({ title, subtitle, children, navItems, appName, activeH
         <main>{children}</main>
         <BuildBadge />
       </section>
+      {view ? <EmployeeView until={view.until} /> : null}
     </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { homePathForRole } from "../../lib/auth/role-home";
+import { screenRole } from "../../lib/auth/screen-role";
 import { portalConfirmUrl, portalHere, portalHomeUrl, portalLogoutUrl } from "../../lib/portal";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import type { TodayResponse } from "../../lib/types/today";
@@ -62,9 +63,7 @@ export default function TodayPage() {
             return;
           }
           const { data: session } = await supabase.auth.getUser();
-          const role =
-            (session.user?.user_metadata?.role as string | undefined) ??
-            (session.user?.app_metadata?.role as string | undefined);
+          const role = session.user ? (await screenRole(supabase, session.user)).role : "employee";
           if (role !== "owner" && role !== "manager") {
             router.replace(homePathForRole(role));
             return;

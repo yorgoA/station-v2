@@ -50,6 +50,11 @@ export function portalConfirmUrl(): string | null {
   return PORTAL_URL ? `${PORTAL_URL}/` : null;
 }
 
+/** The portal page that ends "Employee view" in every app, then opens `returnTo` (a full address of this app) again. */
+export function portalEmployeeViewEndUrl(portal: Portal, returnTo: string) {
+  return `${portal.url}/employee-view?end=1&next=${encodeURIComponent(returnTo)}`;
+}
+
 /** The portal's home page: the list of the person's apps. */
 export function portalHomeUrl(portal: Portal) {
   return `${portal.url}/`;

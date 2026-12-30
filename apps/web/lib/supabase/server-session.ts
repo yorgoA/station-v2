@@ -67,8 +67,23 @@ export async function isDeviceCheckMissing(supabase = createSupabaseRouteClient(
 }
 
 /**
+ * True when the caller's session is in "Employee view": the portal's owner, using the app with an
+ * employee's rights until they switch back. The database decides, for the session the request
+ * comes with: employee_view_on(), db/migrations/023_employee_view.sql.
+ *
+ * A database that has not had migration 023 yet has no such function, so no such view. Any other
+ * error is thrown: rights are not guessed.
+ */
+export async function isEmployeeViewOn(supabase = createSupabaseRouteClient()): Promise<boolean> {
+  const { data, error } = await supabase.rpc("employee_view_on");
+  if (!error) return data === true;
+  if (error.code === "PGRST202") return false;
+  throw error;
+}
+
+/**
  * True for the one account the portal keeps its owner pages for. The database decides: it is the
- * account portal_presence_list() answers (db/migrations/017 and 021), asked here with the
+ * account portal_presence_list() answers (db/migrations/017 and 023), asked here with the
  * caller's own session. So the email is written in one place only, and nobody else gets a yes:
  * no session, another account, or a database that cannot be reached all give false.
  */
@@ -81,7 +96,7 @@ export async function isPortalOwner(): Promise<boolean> {
 /**
  * True for an account that may see the portal's KPI page: the owner account above, and the
  * people that account put on the list from the portal's Users page ("KPIs" line). The database
- * decides (portal_kpi_allowed, db/migrations/021), asked with the caller's own session.
+ * decides (portal_kpi_allowed, db/migrations/023), asked with the caller's own session.
  *
  * A database that has not had migration 021 yet has no list: then only the owner account gets
  * a yes, as before.

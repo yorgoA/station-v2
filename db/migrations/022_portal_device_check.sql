@@ -119,8 +119,8 @@ end $$;
 -- The two answers the portal's own pages rest on now also say no to a session that is refused:
 -- the same as in 021_portal_kpi_viewers.sql, one condition added.
 --
--- The ONE account the portal keeps its owner pages for is now written here: to change who that
--- is, change the email here and run this file again (021 has the older version, without the check).
+-- 023_employee_view.sql has the newer portal_owner() and portal_kpi_allowed(): change the owner's
+-- email there, and run 023 again after this file.
 create or replace function public.portal_owner()
 returns boolean
 language sql
