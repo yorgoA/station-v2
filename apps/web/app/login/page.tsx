@@ -5,6 +5,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createSupabasePublicClient } from "../../lib/supabase/browser-public";
 import { homePathForRole } from "../../lib/auth/role-home";
+import { accountRole, screenRole } from "../../lib/auth/screen-role";
 import { portalHere, portalLoginUrl } from "../../lib/portal";
 import { BuildBadge } from "../_components/build-badge";
 import { ThemeToggle } from "../_components/theme-toggle";
@@ -28,17 +29,14 @@ export default function LoginPage() {
       return;
     }
     let cancelled = false;
-    void supabase.auth.getUser().then(({ data }) => {
+    void supabase.auth.getUser().then(async ({ data }) => {
       if (cancelled) return;
       if (!data.user) {
         window.location.assign(portalLoginUrl(portal, `${window.location.origin}/`));
         return;
       }
-      const role =
-        (data.user.user_metadata?.role as string | undefined) ??
-        (data.user.app_metadata?.role as string | undefined) ??
-        "employee";
-      router.replace(homePathForRole(role));
+      const { role } = await screenRole(supabase, data.user);
+      if (!cancelled) router.replace(homePathForRole(role));
     });
     return () => {
       cancelled = true;
@@ -61,12 +59,7 @@ export default function LoginPage() {
       return;
     }
 
-    const role =
-      (data.user.user_metadata?.role as string | undefined) ??
-      (data.user.app_metadata?.role as string | undefined) ??
-      "employee";
-
-    router.push(homePathForRole(role));
+    router.push(homePathForRole(accountRole(data.user)));
     router.refresh();
   }
 

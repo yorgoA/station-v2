@@ -1002,6 +1002,52 @@ input::placeholder {
   font-size: 1rem;
 }
 
+/* ---------- the owner in "Employee view" ------------- */
+
+/* Said at the bottom of every page, with the way back (app/_components/employee-view.tsx). */
+.app-shell.in-view {
+  grid-template-rows: 1fr auto;
+}
+
+.app-shell.in-view .sidebar {
+  grid-area: 1 / 1 / span 2;
+}
+
+.view-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 30;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 16px;
+  padding: 8px 16px max(8px, env(safe-area-inset-bottom));
+  background: var(--as-yellow);
+  color: #1c1500;
+  /* A whole number of pixels: with a fraction, the page shows through under the line. */
+  font-size: 14px;
+  line-height: 21px;
+}
+
+.view-bar button {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+@media print {
+  .view-bar {
+    display: none;
+  }
+}
+
 /* ---------- modal ------------------------------------- */
 
 .modal-overlay {
@@ -1054,6 +1100,14 @@ input::placeholder {
 
   .app-shell.sidebar-collapsed {
     grid-template-columns: 1fr;
+  }
+
+  .app-shell.in-view {
+    grid-template-rows: auto 1fr auto;
+  }
+
+  .app-shell.in-view .sidebar {
+    grid-area: auto;
   }
 
   .sidebar {

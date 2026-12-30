@@ -167,6 +167,19 @@ answer itself and refuses a sign-in that did not pass, **when its switch is on "
   `requireRole()` (`apps/web/lib/auth/require-role.ts`). Every new API route must go through
   `requireRole()`: it is the only place that refuses.
 
+## Employee view
+
+The owner can see this app exactly as an employee does, to try a change: on the portal, **Employee
+view**. Until they switch back (or for two hours), the server gives that sign-in an employee's rights
+and the screens follow; a yellow line at the bottom says so. What is saved meanwhile is real.
+
+- **Who:** only the portal's owner account, on the browser where they switched. Their role in
+  `app_users` is never changed.
+- **Where it is:** the table and rules in `db/migrations/023_employee_view.sql`; the rights in
+  `requireRole()` (`apps/web/lib/auth/require-role.ts`), which answers `role: "employee"`; the screens
+  in `apps/web/lib/auth/screen-role.ts`. A new API route must take the role from `requireRole()`, and a
+  new screen from `screenRole()`.
+
 ## Local setup
 
 ```bash

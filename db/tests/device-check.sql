@@ -1,4 +1,4 @@
--- Plays five people against the device check's database rules. Run by run-device-check-test.sh;
+-- Plays five people against the device check's database rules. Run by run-database-tests.sh;
 -- what it prints is compared with device-check.expected.
 --
 -- Each "look" line reads:  who | refused for the device check | portal_owner | KPI page
