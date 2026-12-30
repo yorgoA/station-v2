@@ -18,6 +18,7 @@ import {
   isFreeWithoutReading,
   isReadingComplete
 } from "../../../lib/billing/billing-types";
+import { linkEntryPlaces, type PlaceChoice } from "../../../lib/billing/entry-places";
 import {
   METER_PHOTO_MAX_EDGE,
   METER_PHOTO_QUALITY,
@@ -29,6 +30,7 @@ import { formatLbp } from "../../../lib/format";
 import { blobToDataUrl, dataUrlToBlob, shrinkPhoto } from "../../../lib/images/shrink-photo";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { AppShell } from "../../_components/app-shell";
+import { PlaceSelect } from "./place-select";
 import { isStationFilter, stationLabel, type StationFilter } from "../../../lib/constants/stations";
 import { StationOptions } from "../../_components/station-options";
 
@@ -105,6 +107,9 @@ function BillingEntryContent() {
   const [monthKey, setMonthKey] = useState(ACTIVE_ENTRY_MONTH_KEY);
   const months = useAvailableMonths();
   const [regionFilter, setRegionFilter] = useState<StationFilter>("all");
+  // Which customers of the station are on screen. Never what is saved or submitted.
+  const [buildingChoice, setBuildingChoice] = useState<PlaceChoice>(null);
+  const [boxChoice, setBoxChoice] = useState<PlaceChoice>(null);
   const [rows, setRows] = useState<BillingEntryRow[]>([]);
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const [banner, setBanner] = useState<string>("");
@@ -281,7 +286,30 @@ function BillingEntryContent() {
   }, [visibleRows, submittedBaselineByRowId, counterImageDataByRowId]);
 
   const hasErrors = Object.keys(rowErrors).length > 0;
-  const completedRows = visibleRows.filter((row) => {
+
+  const places = useMemo(
+    () =>
+      linkEntryPlaces(visibleRows, { building: buildingChoice, box: boxChoice }, (row) =>
+        Boolean(rowErrors[row.id])
+      ),
+    [visibleRows, buildingChoice, boxChoice, rowErrors]
+  );
+  const { shownRows } = places;
+  const isFilteredByPlace = places.building !== null || places.box !== null;
+  const unfinishedNotShown =
+    Object.keys(rowErrors).length - shownRows.filter((row) => rowErrors[row.id]).length;
+  // Said when saving or submitting is refused: what is missing may not be on screen.
+  const notShownHint =
+    unfinishedNotShown > 0
+      ? ` ${unfinishedNotShown} unfinished customer${unfinishedNotShown === 1 ? " is" : "s are"} not in the building or box shown: press Show all at the top, the lists give the number left in each.`
+      : "";
+
+  function showAllPlaces() {
+    setBuildingChoice(null);
+    setBoxChoice(null);
+  }
+
+  const completedRows = shownRows.filter((row) => {
     if (!isReadingComplete(row)) return false;
     if (
       billingTypeNeedsMeterReading(row.billingType) &&
@@ -631,7 +659,7 @@ function BillingEntryContent() {
     }
     if (hasErrors) {
       setSubmitAttempted(true);
-      setBanner("Cannot save draft. Fix validation errors first.");
+      setBanner(`Cannot save draft. Fix validation errors first.${notShownHint}`);
       return;
     }
     setBanner("Draft saved locally.");
@@ -652,7 +680,7 @@ function BillingEntryContent() {
     }
     if (hasErrors) {
       setSubmitAttempted(true);
-      setBanner("Cannot submit. Complete required counters and one image per row.");
+      setBanner(`Cannot submit. Complete required counters and one image per row.${notShownHint}`);
       return;
     }
     const rowsToSubmit = visibleRows.filter((row) => !isFreeWithoutReading(row));
@@ -735,7 +763,7 @@ function BillingEntryContent() {
       subtitle="Design-first prototype with strict validation and one required counter image"
     >
       <div className="card">
-        <div className="filters-grid">
+        <div className="filters-grid entry-filters">
           <label htmlFor="monthKey">
             Month
             <select id="monthKey" value={monthKey} onChange={(e) => setMonthKey(e.target.value)}>
@@ -751,13 +779,45 @@ function BillingEntryContent() {
             <select
               id="regionFilter"
               value={regionFilter}
-              onChange={(e) => setRegionFilter(e.target.value as StationFilter)}
+              onChange={(e) => {
+                setRegionFilter(e.target.value as StationFilter);
+                showAllPlaces();
+              }}
             >
               <option value="all">All regions</option>
               <StationOptions />
             </select>
           </label>
+          {!isCurrentPeriodSubmitted && (
+            <>
+              <PlaceSelect
+                id="buildingFilter"
+                label="Building"
+                allLabel="All buildings"
+                noneLabel="No building"
+                options={places.buildings}
+                value={places.building}
+                onChange={setBuildingChoice}
+              />
+              <PlaceSelect
+                id="boxFilter"
+                label="Box"
+                allLabel="All boxes"
+                noneLabel="No box"
+                options={places.boxes}
+                value={places.box}
+                onChange={setBoxChoice}
+              />
+            </>
+          )}
         </div>
+        {!isCurrentPeriodSubmitted && isFilteredByPlace && (
+          <div className="filters-actions">
+            <button type="button" onClick={showAllPlaces}>
+              Show all
+            </button>
+          </div>
+        )}
       </div>
 
       {isCurrentPeriodSubmitted && (
@@ -794,7 +854,7 @@ function BillingEntryContent() {
                 <div className="kpi-grid">
                   <div>
                     <p className="muted">Rows in scope</p>
-                    <p className="kpi-value">{visibleRows.length}</p>
+                    <p className="kpi-value">{shownRows.length}</p>
                   </div>
                   <div>
                     <p className="muted">Completed</p>
@@ -802,12 +862,12 @@ function BillingEntryContent() {
                   </div>
                   <div>
                     <p className="muted">Needs review</p>
-                    <p className="kpi-value">{visibleRows.length - completedRows}</p>
+                    <p className="kpi-value">{shownRows.length - completedRows}</p>
                   </div>
                 </div>
               </div>
 
-              {visibleRows.map((row) => {
+              {shownRows.map((row) => {
                 const errors = rowErrors[row.id];
                 const rowFeedback = reviewFeedback[normalizeCustomerNumber(row.customerNumber)];
                 const rowWasChangesRequested = rowFeedback?.state === "changes_needed";
@@ -870,8 +930,10 @@ function BillingEntryContent() {
                       {row.customerNumber ? `(${row.customerNumber})` : ""}
                     </strong>
                     <p className="muted">
-                      Region: {stationLabel(row.regionCode)} | Billing type: {row.billingType} | Free:{" "}
-                      {row.isFreeCustomer ? "yes" : "no"} | Monitor: {row.isMonitor ? "yes" : "no"}
+                      Region: {stationLabel(row.regionCode)}
+                      {row.building ? ` | Building: ${row.building}` : ""}
+                      {row.boxNumber ? ` | Box: ${row.boxNumber}` : ""} | Billing type: {row.billingType} |
+                      Free: {row.isFreeCustomer ? "yes" : "no"} | Monitor: {row.isMonitor ? "yes" : "no"}
                       {row.billingType === "amp-only" || row.billingType === "both" ? (
                         <>
                           {" "}
@@ -1216,6 +1278,12 @@ function BillingEntryContent() {
                     <button onClick={submitForReview} disabled={isSubmitting}>
                       {isSubmitting ? "Submitting..." : "Submit For Review"}
                     </button>{" "}
+                    {isFilteredByPlace && (
+                      <p className="muted">
+                        Submit For Review sends the whole station ({visibleRows.length} customers), not only
+                        the {shownRows.length} shown.
+                      </p>
+                    )}
                   </>
                 )}
                 {banner && <p>{banner}</p>}

@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       supabase
         .from("customers")
         .select(
-          "id, customer_number, full_name, billing_type_id, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter"
+          "id, customer_number, full_name, building, box_number, billing_type_id, is_free_customer, monitor_id, subscribed_ampere, fixed_monthly_amount, starting_counter"
         )
         .eq("region_id", region.id)
         .order("customer_number", { ascending: true })
@@ -89,6 +89,8 @@ export async function GET(request: Request) {
         customerNumber: cn,
         customerName: customer.full_name ?? "",
         regionCode,
+        building: String(customer.building ?? ""),
+        boxNumber: String(customer.box_number ?? ""),
         previousCounter:
           latestCounterByCustomerId.get(customer.id as string) ?? Number(customer.starting_counter ?? 0),
         billingType: (billingTypeById.get(customer.billing_type_id as string) ?? "metered") as

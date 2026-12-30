@@ -704,6 +704,11 @@ input::placeholder {
   color: var(--text-muted);
 }
 
+/* Reading entry: Month and Region, then Building and Box. Two by two on a phone as well. */
+.filters-grid.entry-filters {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .filters-grid-pro {
   gap: 14px;
 }

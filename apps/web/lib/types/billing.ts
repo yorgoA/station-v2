@@ -3,6 +3,8 @@ export type BillingEntryRow = {
   customerNumber: string;
   customerName: string;
   regionCode: string;
+  building?: string;
+  boxNumber?: string;
   previousCounter: number;
   newCounter?: number;
   billingType: string;
