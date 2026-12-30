@@ -191,7 +191,11 @@ function CollectorScanContent() {
               onChange={(e) => setAmount(e.target.value)}
               style={
                 changeAmount
-                  ? { borderColor: "var(--warning)", background: "#fff7ed", boxShadow: "0 0 0 2px #fdba74" }
+                  ? {
+                      borderColor: "var(--warning)",
+                      background: "var(--changes-muted)",
+                      boxShadow: "0 0 0 2px var(--changes-border)"
+                    }
                   : undefined
               }
             />
