@@ -1193,8 +1193,8 @@ function BillingEntryContent() {
                               marginTop: 8,
                               padding: 10,
                               borderRadius: 6,
-                              border: "1px solid #fdba74",
-                              background: "#fff7ed"
+                              border: "1px solid var(--changes-border)",
+                              background: "var(--changes-muted)"
                             }}
                           >
                             <p className="muted" style={{ margin: "0 0 6px" }}>
