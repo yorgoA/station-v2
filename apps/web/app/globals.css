@@ -664,6 +664,12 @@ tbody tr:last-child td {
   background: var(--danger-muted);
 }
 
+/* A free customer's card on the reading entry page: set apart, readable in light and dark. */
+.row-free {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+}
+
 /* ---------- inputs ------------------------------------------- */
 
 input,

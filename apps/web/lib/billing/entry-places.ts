@@ -19,6 +19,34 @@ export type PlaceOption = {
   left: number;
 };
 
+/** Where the person was on the page: kept on the device, so a reload comes back to the same place. */
+export type EntryPlace = {
+  monthKey: string;
+  region: string;
+  building: PlaceChoice;
+  box: PlaceChoice;
+};
+
+const LAST_PLACE_KEY = "billing_entry_place";
+
+/** The last place, for the same month only: a new month starts on the whole list. */
+export function readEntryPlace(monthKey: string): EntryPlace | null {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(LAST_PLACE_KEY) ?? "null") as EntryPlace | null;
+    return saved?.monthKey === monthKey ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveEntryPlace(place: EntryPlace): void {
+  try {
+    window.localStorage.setItem(LAST_PLACE_KEY, JSON.stringify(place));
+  } catch {
+    // No room or no storage: the page only forgets where the person was.
+  }
+}
+
 type PlaceRow = Pick<BillingEntryRow, "id" | "building" | "boxNumber">;
 
 function placeLabel(value?: string): string {

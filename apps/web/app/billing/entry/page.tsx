@@ -18,7 +18,12 @@ import {
   isFreeWithoutReading,
   isReadingComplete
 } from "../../../lib/billing/billing-types";
-import { linkEntryPlaces, type PlaceChoice } from "../../../lib/billing/entry-places";
+import {
+  linkEntryPlaces,
+  readEntryPlace,
+  saveEntryPlace,
+  type PlaceChoice
+} from "../../../lib/billing/entry-places";
 import {
   METER_PHOTO_MAX_EDGE,
   METER_PHOTO_QUALITY,
@@ -74,6 +79,12 @@ const METER_PHOTO_SHRINK = {
   quality: METER_PHOTO_QUALITY,
   targetBytes: METER_PHOTO_TARGET_BYTES
 };
+
+/** The server did not answer: said instead of anything that would sound like the entries are gone. */
+const NOT_LOADED_MESSAGE =
+  "The page could not load. What you entered is kept on this device. Check the internet, then reload the page.";
+const NOT_SENT_MESSAGE =
+  "No answer from the server. Your readings are kept on this device. Check the internet, then press Submit For Review again.";
 
 function toImageHref(value?: string) {
   const raw = String(value ?? "").trim();
@@ -196,6 +207,7 @@ function BillingEntryContent() {
   const [entryWindowOpen, setEntryWindowOpen] = useState(false);
   const [unlockDateLabel, setUnlockDateLabel] = useState("");
   const [lockDateLabel, setLockDateLabel] = useState("");
+  const [lockCheckFailed, setLockCheckFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -211,12 +223,14 @@ function BillingEntryContent() {
         setEntryWindowOpen(Boolean(payload.isOpen));
         setUnlockDateLabel(payload.unlockDateLabel ?? "");
         setLockDateLabel(payload.lockDateLabel ?? "");
+        setLockCheckFailed(false);
       })
       .catch(() => {
         if (cancelled) return;
         setEntryWindowOpen(false);
         setUnlockDateLabel("");
         setLockDateLabel("");
+        setLockCheckFailed(true);
       });
     return () => {
       cancelled = true;
@@ -335,15 +349,25 @@ function BillingEntryContent() {
   useEffect(() => {
     const qMonth = searchParams.get("month");
     const qRegion = searchParams.get("region");
-    if (qMonth && /^\d{4}-\d{2}$/.test(qMonth)) {
-      setMonthKey(qMonth);
-    }
-    if (isStationFilter(qRegion)) {
-      setRegionFilter(qRegion);
+    const openedMonth = qMonth && /^\d{4}-\d{2}$/.test(qMonth) ? qMonth : ACTIVE_ENTRY_MONTH_KEY;
+    setMonthKey(openedMonth);
+    // Back to where the person was before a reload. A station named in the address comes first.
+    const lastPlace = readEntryPlace(openedMonth);
+    const openedRegion = isStationFilter(qRegion) ? qRegion : lastPlace?.region;
+    if (isStationFilter(openedRegion)) {
+      const samePlace = lastPlace?.region === openedRegion;
+      setRegionFilter(openedRegion);
+      setBuildingChoice(samePlace ? (lastPlace?.building ?? null) : null);
+      setBoxChoice(samePlace ? (lastPlace?.box ?? null) : null);
     }
     pruneOversizedBillingDrafts();
     setIsHydrated(true);
   }, [searchParams]);
+
+  useEffect(() => {
+    if (!isHydrated) return;
+    saveEntryPlace({ monthKey, region: regionFilter, building: buildingChoice, box: boxChoice });
+  }, [isHydrated, monthKey, regionFilter, buildingChoice, boxChoice]);
 
   useEffect(() => {
     if (!isHydrated || regionFilter === "all") {
@@ -445,7 +469,11 @@ function BillingEntryContent() {
       setSubmittedBaselineByRowId({});
       setValidatedFixRows({});
       setSubmitAttempted(false);
-      setBanner(`Entry for ${monthKey} is closed by the billing calendar (window ${windowLabel}).`);
+      setBanner(
+        lockCheckFailed
+          ? NOT_LOADED_MESSAGE
+          : `Entry for ${monthKey} is closed by the billing calendar (window ${windowLabel}).`
+      );
       return;
     }
 
@@ -576,7 +604,7 @@ function BillingEntryContent() {
           );
         }
       })
-      .catch((error) => {
+      .catch(() => {
         if (periodKeyRef.current !== loadedPeriodKey) return;
         skipNextSaveRef.current = true;
         setRows([]);
@@ -584,11 +612,12 @@ function BillingEntryContent() {
         setPhotoSendByRowId({});
         setSubmittedBaselineByRowId({});
         setValidatedFixRows({});
-        setBanner(error instanceof Error ? error.message : "Failed to load starter rows.");
+        setBanner(NOT_LOADED_MESSAGE);
       });
   }, [
     entryUnlockedForEdit,
     isHydrated,
+    lockCheckFailed,
     monthKey,
     regionFilter,
     windowLabel,
@@ -751,7 +780,14 @@ function BillingEntryContent() {
       setBanner("Submitted to server. Opening preview...");
       router.push(`/employee/billing/preview?month=${monthKey}&region=${regionFilter}`);
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Unknown submit error.");
+      // A browser reports a lost connection as a TypeError ("Failed to fetch", "Load failed").
+      setBanner(
+        error instanceof TypeError
+          ? NOT_SENT_MESSAGE
+          : error instanceof Error
+            ? error.message
+            : "Unknown submit error."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -830,7 +866,7 @@ function BillingEntryContent() {
 
       {!isCurrentPeriodSubmitted && (
         <>
-          {!entryUnlockedForEdit && (
+          {!entryUnlockedForEdit && !lockCheckFailed && (
             <div className="card">
               <p style={{ color: "var(--warning)", margin: 0 }}>
                 Entry for {monthKey} is closed by the billing calendar. Window: {windowLabel}.
@@ -921,9 +957,8 @@ function BillingEntryContent() {
                     : undefined;
                 return (
                   <div
-                    className={`card ${rowIsApproved ? "row-approved" : ""} ${rowNeedsChange ? "row-needs-change" : ""}`}
+                    className={`card ${rowIsApproved ? "row-approved" : ""} ${rowNeedsChange ? "row-needs-change" : ""} ${row.isFreeCustomer ? "row-free" : ""}`}
                     key={row.id}
-                    style={row.isFreeCustomer ? { background: "#f1f5f9", borderColor: "#cbd5e1" } : undefined}
                   >
                     <strong>
                       {row.customerName || "New customer row"}{" "}
