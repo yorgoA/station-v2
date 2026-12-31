@@ -3,6 +3,7 @@ import { serverError } from "../../../lib/api/server-error";
 import { fetchAll } from "../../../lib/supabase/fetch-all";
 import { createSupabaseAdminClient } from "../../../lib/supabase/server-admin";
 import { requireRole } from "../../../lib/auth/require-role";
+import { findOtherCustomerWithReceipt } from "../../../lib/receipts/reused-receipt";
 import { DEFAULT_STATION_CODE, type StationCode } from "../../../lib/constants/stations";
 
 type CreatePaymentBody = {
@@ -118,6 +119,16 @@ export async function POST(request: Request) {
     }
 
     const supabase = createSupabaseAdminClient();
+    const usedFor = await findOtherCustomerWithReceipt(supabase, body.receiptImageUrl, body.customerId);
+    if (usedFor) {
+      return NextResponse.json(
+        {
+          error: `Payment not recorded: this photo was already used for ${usedFor.full_name} (${usedFor.customer_number}). Take a photo of this customer's own receipt.`
+        },
+        { status: 409 }
+      );
+    }
+
     // Pays the oldest unpaid bills first and keeps any extra as an advance for the
     // next bill -- see record_customer_payment() in db/schema.sql.
     const { data, error } = await supabase.rpc("record_customer_payment", {

@@ -10,6 +10,7 @@ import { formatLbp } from "../../../lib/format";
 import { useAvailableMonths } from "../../../lib/hooks/use-available-months";
 import { shrinkPhoto } from "../../../lib/images/shrink-photo";
 import { stationLabel, type StationFilter } from "../../../lib/constants/stations";
+import { ReceiptLink } from "../../_components/receipt-link";
 import { StationOptions } from "../../_components/station-options";
 
 type CustomerOption = { id: string; customerNumber: string; fullName: string; isMonitor?: boolean };
@@ -444,7 +445,9 @@ export default function EmployeePaymentsPage() {
                 <td>{p.customerName}</td>
                 <td>{stationLabel(p.region)}</td>
                 <td>{formatLbp(p.amount)}</td>
-                <td>{p.receipt}</td>
+                <td>
+                  <ReceiptLink receipt={p.receipt} />
+                </td>
                 <td>
                   <button
                     type="button"

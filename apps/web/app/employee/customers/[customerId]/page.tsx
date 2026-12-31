@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { AppShell } from "../../../_components/app-shell";
+import { ReceiptLink } from "../../../_components/receipt-link";
 import { employeeNavItems } from "../../../_components/role-nav";
 import { SimilarValueGuard } from "../../../_components/similar-value-guard";
 import { formatLbp } from "../../../../lib/format";
@@ -485,7 +486,9 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
                     <td>{payment.isAdvance ? "Next bill (advance)" : payment.paymentDate.slice(0, 7)}</td>
                     <td>{payment.receivedOn || "-"}</td>
                     <td>{formatLbp(payment.amount)}</td>
-                    <td>{payment.receiptRef || "-"}</td>
+                    <td>
+                      <ReceiptLink receipt={payment.receiptRef} />
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -574,7 +577,9 @@ export default function EmployeeCustomerDetailsPage({ params }: Props) {
                 </div>
                 <div>
                   <p className="muted">Receipt Ref</p>
-                  <p>{selectedPayment.receiptRef || "-"}</p>
+                  <p>
+                    <ReceiptLink receipt={selectedPayment.receiptRef} />
+                  </p>
                 </div>
                 <div>
                   <p className="muted">Payment ID</p>
