@@ -97,6 +97,10 @@ The page shows the number of bills, the kWh and the total against the month befo
 
 **Known gap:** there's currently no way to add a missed reading to a batch that's already `approved_posted` — a manager must ensure all readings are in before approving. The corrections below do not cover this: they change a bill that exists, they do not add one.
 
+### Receipt photos
+
+Every payment an employee records needs a photo of the receipt. A photo that is already on a payment of **another customer** is refused, and the message says whose it is. The same customer may use it again. A photo is stored under a name made from its content (`lib/receipts/receipt-upload.ts`), so the same photo always has the same address and is stored once; `POST /api/payments` looks that address up (`lib/receipts/reused-receipt.ts`). A new photo taken of the same paper is a different photo and is not recognised, nor are the photos loaded from the old system, which have other names.
+
 ### Corrections after posting
 
 Bills and payments are never edited directly. On a customer's page (`/manager/customers/[customerId]`) the manager can make three corrections. Each one asks for a reason, is done by one database function in one step, and is kept in the `corrections` table (what it was, what it became, why, who, when), which cannot be changed afterwards. `POST /api/manager/corrections`, manager only.
